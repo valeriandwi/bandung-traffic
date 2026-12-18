@@ -113,6 +113,7 @@ def coverage(states,eligible,capacity,scope='all',enabled=None):
         queued=max(0,enabled-len(active)-waiting-offline-delayed),
         freshCounts=sum(r.get('counts') is not None and r.get('status')!='held' for r in rows),
         held=status('held'),
+        measured=sum(r.get('counts') is not None for r in rows),
         freshRoads=sum(bool(r.get('road')) and not r['road'].get('held') for r in rows),
         heldRoads=sum(bool(r.get('road')) and bool(r['road'].get('held')) for r in rows),ttl=FRESH,now=time.time())
 
