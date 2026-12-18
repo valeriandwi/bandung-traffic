@@ -42,7 +42,8 @@ def features(a,far):
         w.mean(),h.mean(),np.mean(w/h),np.std(w/h),p.mean(),p.max(),r.max(),m.max(),c.max(),
         np.mean(k==0),np.mean((k==1)|(k==3)),np.mean(c),np.mean(m),np.mean(r),np.std(y if far else x)]
 class Tracks:
-    def __init__(self):
+    def __init__(self,match_limit=1.36):
+        self.match_limit=match_limit
         self.tracks=[]
     def step(self,t,hits):
         result=[]
@@ -64,8 +65,8 @@ class Tracks:
                       +.36*abs(math.log(W/w))+.3*abs(math.log(H/h))
                       +.4*((k in [0,1,3])!=(K in [0,1,3])))
             used=set()
-            for i,j in zip(*linear_sum_assignment(np.minimum(cost,1.36))):
-                if cost[i,j]>=1.36:continue
+            for i,j in zip(*linear_sum_assignment(np.minimum(cost,self.match_limit))):
+                if cost[i,j]>=self.match_limit:continue
                 used.add(j)
                 track=active[i];a=track['data'];z=a[-1];d=ds[j];a.append(d)
                 axis,line=(1,250) if far else (2,345)
@@ -90,7 +91,7 @@ class RiderModel:
         self.params=params
         self.reset()
     def reset(self):
-        self.tracker=Tracks()
+        self.tracker=Tracks(self.params.get('match_limit',1.36))
         self.recent=[]
     def step(self,t,raw):
         events=[]

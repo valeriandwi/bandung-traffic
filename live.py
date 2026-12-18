@@ -214,8 +214,11 @@ class CameraPool:
     def __call__(self,frame):
         if not hasattr(self.storage,'detector'):
             cls=self.env['Detector']
-            self.storage.detector=cls(self.model) if self.model.session is not None else cls()
+            self.storage.detector=cls(self.model) if self.model.session is not None else cls(profile=self.model.profile)
         return self.storage.detector(frame)
+    @property
+    def profile(self):
+        return self.model.profile
     @property
     def raw(self):
         return self.storage.detector.raw
@@ -299,7 +302,7 @@ class CameraPool:
         self.jobs={n:asyncio.create_task(self.slot(),name=f'slot-{n}') for n in range(self.slots)}
         await asyncio.gather(*self.jobs.values())
     def start(self):
-        self.model=self.env['Detector'](threads=1)
+        if self.model is None:self.model=self.env['Detector'](threads=1)
         asyncio.run(self.run())
 
 class Interframe:
@@ -308,6 +311,9 @@ class Interframe:
         self.last=None
         self.hits=[]
         self.remaining=0
+        self.empty_reference=None
+        self.since_detection=0
+        self.recheck_wait=0
         self.cost=.35
         self.stride=1
     @staticmethod
@@ -344,18 +350,38 @@ class Interframe:
             x+=float(dx)/W;y+=float(dy)/H
             if .012<x<.988 and .012<y<.988:out.append((x,y,w,h,k,score*.94))
         return out
-    def step(self,model,verifier,frame,rate,focused):
+    def step(self,model,verifier,frame,rate,focused,near_gate=None):
         import cv2, math
         small=cv2.cvtColor(cv2.resize(frame,(384,288)),cv2.COLOR_BGR2GRAY)
+        self.since_detection+=1
+        self.recheck_wait=max(0,self.recheck_wait-1)
+        # Only a genuine empty detection enables idle skipping. Lost optical
+        # tracks cannot trigger it. Compare to the last inference, not the
+        # previous frame, so small changes accumulate. Recheck every 2 s.
+        if (self.empty_reference is not None and self.remaining<=0
+                and self.since_detection<2*rate):
+            delta=cv2.absdiff(self.empty_reference,small)
+            if cv2.countNonZero(cv2.threshold(delta,12,255,cv2.THRESH_BINARY)[1])<8:
+                self.last=small
+                return []
         if self.remaining<=0:
             start=time.monotonic()
             self.hits=model(frame)
             if verifier is not None:verifier.add(frame,model.raw,self.hits)
+            self.empty_reference=None if self.hits or focused else small
+            self.since_detection=0
             self.cost=.6*self.cost+.4*(time.monotonic()-start)
             self.stride=max(2 if focused else 3,min(5,math.ceil(self.cost*rate*1.5)))
             self.remaining=self.stride-1
         else:
-            self.hits=self.follow(self.last,small,self.hits)
+            previous=self.hits
+            if previous:self.hits=self.follow(self.last,small,previous)
             self.remaining-=1
+            # At 4 fps, waiting three frames can exceed the association timeout.
+            # Bring the next detection forward if tracking fails at the gate.
+            if (near_gate is not None and self.remaining and not self.recheck_wait
+                    and len(self.hits)<len(previous) and any(map(near_gate,previous))):
+                self.remaining=0
+                self.recheck_wait=3*rate
         self.last=small
         return self.hits

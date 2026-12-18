@@ -1,10 +1,12 @@
 *
 !*.py
 !riders.json
+!riders-fast.json
 !twowheel.json
 !calibration.json
 !server-lines.json
 !yolo11n.onnx
+!rect512.onnx
 !LICENSE
 !site/
 !site/dist/

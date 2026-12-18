@@ -1,12 +1,4 @@
 'use strict';
-let samples={},nextHistory=0;
-const DAY_SECONDS=86400;
-function lastSample(i){
- if(!connected||paused||!overview?.vps)return null;
- const r=samples[i],age=currentTime()-r?.sourceTime;
- if(!r?.counts||!(age>=-10&&age<=DAY_SECONDS))return null;
- return {...r,status:age>45||offline(i)?'held':'recent',archived:false,age:Math.max(0,age)}
-}
 let overview=null,paused=false,showSaved=false,retryAt=0,receivedAt=0,offset=0;
 let id=68,states={},cams=[],lines={},connected=false,rotate=true,drawing=null,filter='all',frameURL='',lastId=-1,busy=false,connecting=false;
 const server=document.documentElement.hasAttribute('data-server');
@@ -43,22 +35,18 @@ $('#liveToggle').onclick=()=>{showLive=!showLive;localStorage.setItem('atlas-liv
 let archive={};
 const reviewed={counts:[67,18,7,0,49,13,4,1],seconds:60,stamp:'2026-12-18T09:17:15+07:00',archived:true,status:'sampled'};
 function currentTime(){return Date.now()/1000+offset}
-const HOLD=3600;
+const HOLD=3600, VOLUME_SECONDS=12;
 const ago=s=>s<90?Math.round(s)+' s':s<5400?Math.round(s/60)+' min':Math.round(s/3600)+' h';
 function reading(i){
  if(showSaved&&!server&&!connected)return i===68?reviewed:(archive[i]||{});
  const r=states[i]||{};
  if(!connected||paused)return {};
- if(overview?.vps&&((!r.counts&&!['tracking','sampling'].includes(r.status))||currentTime()-r.sourceTime>45)){
-  const held=lastSample(i);
-  if(held)return held;
- }
  if(r.archived)return {};
  if(r.status==='sampled'&&!r.sourceTime)return {};
  const age=r.sourceTime?currentTime()-r.sourceTime:0;
  // Between rotation turns a camera keeps its last reading, marked held, until its next turn replaces it.
  if(r.sourceTime&&age>45){
-  if(!overview?.vps&&r.counts&&age<=HOLD&&['recent','held'].includes(r.status))return {...r,status:'held',age};
+  if(r.counts&&age<=HOLD&&['recent','held'].includes(r.status))return {...r,status:'held',age};
   return {status:'delayed',message:'No recent measurement'}
  }
  return r
@@ -69,7 +57,7 @@ function networkPanel(){
  const info=overview,live=connected&&!paused&&!!info;
  const mode=paused?'paused':connected?'live':showSaved?'saved':'waiting';
  $('#network').dataset.state=mode;
- hide('.survey',!live||!info?.vps);hide('#networkStats',!live);
+ hide('#networkStats',!live);
  hide('#pauseMonitoring',!connected||server||!info);
  hide('#offlineKey',!connected||paused);
  hide('#heldKey',!connected||paused||server);
@@ -79,22 +67,14 @@ function networkPanel(){
  text('#scope',paused?'Monitoring paused':!connected?(showSaved?'Saved samples':'Waiting for service'):info?.scope==='focus'?'Selected camera only':info?'All cameras · '+info.eligible+' feeds':'Connected');
  if(live){
   text('#counting',info.counting);text('#recent',info.measured??info.freshCounts+(info.held||0));text('#pending',info.queued);
-  if(info.vps){
-  const v=info.vps;
-  text('#scope','VPS · '+v.mode+' · '+info.eligible+' feeds');
-  text('#recent',cams.reduce((n,c,i)=>n+Number(!!reading(i).counts),0));
-  text('#capacity',(v.active==null?'Between visits':'Sampling '+title(v.active))+' · '+info.offline+' unavailable · '+info.learning+' learning · Fresh for 45 s');
-  text('#surveyInfo',v.attempted+' checked · '+v.measured+' measured in 24 h'+(v.passMinutes?' · ~'+v.passMinutes+' min per pass':''));
-   return
-  }
   const cap=info.scope==='focus'?'Preview only':info.capacity+' parallel slots';
   text('#capacity',cap+' · '+info.learning+' learning · '+info.offline+' offline · '+(info.held||0)+' held · '+info.delayed+' delayed. Live counts last 45 s. Between turns the map keeps each camera\'s last reading, faded, for up to an hour.');
  }else text('#capacity',paused?'Capture and counting are paused.':connected?'Reading camera status…':showSaved?'Recorded on 18 Dec 2026. Live monitoring is disconnected.':server?'Reconnecting to the server.':'Start the local Python service. The map will reconnect automatically.')
 }
-function trafficAt(i){
- const r=reading(i),usable=!!r.counts&&r.status!=='unavailable',saved=!!r.archived||r.status==='sampled',held=r.status==='held',age=held?ago(r.age):'';
+function trafficAt(i,r=reading(i)){
+ const usable=!!r.counts&&r.status!=='unavailable',saved=!!r.archived||r.status==='sampled',held=r.status==='held',age=held?ago(r.age):'';
  const total=usable?sum(r.counts):0;
- const rate=usable&&r.seconds>=12?(total?Math.max(1,Math.round(total*60/r.seconds)):0):null;
+ const rate=usable&&r.seconds>=VOLUME_SECONDS?(total?Math.max(1,Math.round(total*60/r.seconds)):0):null;
  const tier=rate===null||rate===0?0:rate<20?1:rate<50?2:3;
  const color=['#959da6','#58e1af','#ffb547','#ff7069'][tier];
  const desc=rate===null?'No rate':!total?'No crossings':['','Low volume','Moderate','High volume'][tier];
@@ -113,7 +93,8 @@ function list(){
  text('#found',ids.length+' cameras');const box=$('#list');box.replaceChildren();
  for(let i of ids){
  const b=document.createElement('button');b.textContent=(saved.has(i)?'★ ':'')+title(i);
- const s=document.createElement('span');s.textContent=(roadMode&&condition(i)?condition(i).text+' · ':'')+cams[i].region+' · '+lineLabel(i)+(trafficAt(i).rate!==null?' · '+trafficAt(i).rate+'/min':'')+(trafficAt(i).saved?' · Saved':trafficAt(i).held?' · '+trafficAt(i).age+' ago':states[i]?.status?' · '+states[i].status:'')+(mapped(i)?'':' · no coordinates');b.append(s);b.onclick=()=>choose(i);box.append(b)
+  const road=roadMode&&condition(i);
+ const s=document.createElement('span');s.textContent=(road&&!road.volume?road.text+' · ':'')+cams[i].region+' · '+lineLabel(i)+(trafficAt(i).rate!==null?' · '+trafficAt(i).rate+'/min':'')+(trafficAt(i).saved?' · Saved':trafficAt(i).held?' · '+trafficAt(i).age+' ago':states[i]?.status?' · '+states[i].status:'')+(mapped(i)?'':' · no coordinates');b.append(s);b.onclick=()=>choose(i);box.append(b)
  }
  if(!ids.length)box.textContent='No cameras match this filter.';
 }
@@ -161,7 +142,7 @@ function render(){
  hide('#feed',!live||lastId!==id);hide('#blank',ext||sample||live&&lastId===id||(!connected&&!!r.archived));hide('#picture',!showLive||!sample&&!connected&&!!r.archived);
  if(!showLive)$('video').pause();
  text('#liveToggle',showLive?'Hide live view':'Show live view');$('#liveToggle').setAttribute('aria-expanded',String(showLive));
- text('#blank',paused?'Monitoring paused':r.status==='delayed'?'Waiting for fresh video…':!connected?(server?'Connecting to monitoring service…':'Connect the Python service to analyze this camera.'):offline(id)?'Stream unavailable · '+states[id].message+' · Retrying automatically':server&&!r.status?'Waiting for a server worker…':overview?.vps?(r.status==='recent'?'Visit complete · Counts below':r.status==='sampling'?'Processing segment…':'Waiting for this camera’s turn'):'Opening camera stream…');
+ text('#blank',paused?'Monitoring paused':r.status==='delayed'?'Waiting for fresh video…':!connected?(server?'Connecting to monitoring service…':'Connect the Python service to analyze this camera.'):offline(id)?'Stream unavailable · '+states[id].message+' · Retrying automatically':server&&!r.status?'Waiting for a server worker…':'Opening camera stream…');
  hide('#badge',!sample&&!live);text('#badge',sample?'REPLAY':server?'SERVER · DELAYED':'LIVE · DELAYED');
  text('#when',paused?'Monitoring paused':ext?'Provider player · No ML counts':sample?'18 Dec 2026 · 09:17:15 WIB':r.stamp?(volume.held?(offline(id)?'Offline · ':'')+'Last reading · ':volume.saved?'Saved ':'Processed ')+r.stamp.slice(0,10)+' · '+r.stamp.slice(11,19)+' WIB':connected?'Waiting for a segment':'Directory only');
  const kind=lineMode(id),repeat=auto?.[id]?.[1]??baseline[id]?.[1]??0;
@@ -194,20 +175,21 @@ function render(){
  hide('#accuracy',id!==68);hide('#live',server||ext||connected);hide('#rotate',server||ext||!connected||paused||overview?.limit===1);hide('#csv',ext||!connected&&!sample);
  text('#rotate',rotate?'Focus only':'All cameras');$('#rotate').classList.toggle('on',!rotate);
  text('#csv',sample?'Sample CSV':'History CSV');text('#source',r.archived&&!sample?'Saved CCTV counts':ext?'Cimahi Smart City · External player':connected?(r.profile==='antapani-v2'?'YOLO11n + Antapani classifier':verified?'YOLO11n + Bandung classifier':'YOLO11n · Local CPU'):sample?'Visual sample':'18 Dec 2026');
+ const detector=overview?.detector;
+ if(connected&&!ext&&detector)$('#source').append(detector==='fast'?' · Fast 512':' · Original 640');
  const shown=cams.map((_,i)=>i).filter(i=>mapped(i)&&inRegion(i));
  const measured=shown.filter(i=>trafficAt(i).usable).length;
  text('#coverage',measured+' measured');
- text('#samplePeriod',paused?'Paused':connected?(overview?.vps?'Live + last 24 h':'Last 45 seconds'):showSaved?'Saved · 18 Dec 2026':'Disconnected');
+ text('#samplePeriod',paused?'Paused':connected?'Latest reading per camera':showSaved?'Saved · 18 Dec 2026':'Disconnected');
  if(server)text('#coverage',Object.values(states).filter(r=>r.status==='tracking').length+' receiving');
  updateRegionCount();showRoads();
- text('#engine',paused?'Paused':server?(connected?'Server connected':'Reconnecting…'):connected?(overview?.vps?'VPS connected':'Python connected'):'Connect Python');$('#engine').classList.toggle('good',connected&&!paused)
+ text('#engine',paused?'Paused':server?(connected?'Server connected':'Reconnecting…'):connected?'Python connected':'Connect Python');$('#engine').classList.toggle('good',connected&&!paused)
 }
 async function call(path,body){
  const r=await fetch(api+path,{signal:AbortSignal.timeout(4500),...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
  if(!r.ok)throw Error('Service returned '+r.status);return r
 }
 function lost(){
- samples={};nextHistory=0;
  connected=false;paused=false;overview=null;states={};lines={};auto=null;latest='';lastId=-1;drawing=null;render();refreshMap();
  text('#feedback',server?'Waiting for the monitoring service.':'Could not reach Python. Run the updated launcher and open the local dashboard.');
 }
@@ -219,26 +201,8 @@ async function status(first=false){
  if(connecting||!connected&&!first)return;connecting=true;
  try{
  const s=await (await call('/status')).json();
- // Refresh completed visits separately so a history outage never clears the live layer.
- if(s.coverage?.vps&&!s.paused&&!showSaved){
-  if(Date.now()>=nextHistory){
-   nextHistory=Date.now()+30000;
-   try{
-    const h=await (await call('/status?history=1')).json();
-    if(h.history&&h.states)samples=h.states
-   }catch{nextHistory=Date.now()+5000}
-  }
-  for(const [k,r] of Object.entries(s.states)){
-   if(r.status==='recent'&&r.counts&&r.sourceTime>=(samples[k]?.sourceTime||0))samples[k]=r
-  }
- }
  if(showSaved)return;
  if(!s.states||s.version!==2)throw Error();
- if(s.coverage?.vps&&!overview?.vps){
- const h=modal.querySelector('h3:nth-of-type(5)');
- if(h){h.textContent='VPS monitoring';h.nextElementSibling.textContent='One worker samples direct feeds in turn. Selecting a camera requests an upcoming turn. The preview is available during that visit. Fresh readings stay sharp for 45 seconds. Older observations fade and soften for up to 24 hours. Select a camera to see its measurement time.';h.nextElementSibling.nextElementSibling.textContent='History CSV covers approximately seven days of completed samples. Counts exclude the time between visits.'}
- modal.querySelectorAll('a[href^="http://127."]').forEach(e=>e.remove());
- }
  if(server)text('#summary','Server · '+s.workers+' of '+s.expected+' workers reporting. '+s.receiving+' feeds receiving video, '+s.counting+' with counts and '+s.gaps+' skipped segments reported.');
  receivedAt=Date.now();overview=s.coverage||null;paused=!!s.paused;offset=overview?.now?overview.now-Date.now()/1000:0;
  connected=true;playbackSecond=-1;if(!local)localStorage.setItem('atlas-engine','connected');auto=s.auto||null;canFit=!!s.relearn;verified=!!s.verifier;states=s.states;lines=s.lines;rotate=s.rotate;

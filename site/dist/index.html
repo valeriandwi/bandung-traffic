@@ -19,6 +19,7 @@
 <div class="keyTitle"><div class="modeSwitch" role="group" aria-label="Traffic layer"><button data-layer="roads" class="on" aria-pressed="true">Congestion</button><button data-layer="volume" aria-pressed="false">Volume</button></div><button id="tagToggle" aria-pressed="true">Labels on</button></div>
 <div id="roadLegend" class="swatches"><span><i></i>Moving</span><span><i></i>Slow</span><span><i></i>Heavy</span><span><i></i>Stopped</span></div>
 <div class="swatches" id="countLegend" hidden aria-label="Crossings per minute"><span><i></i>1–19</span><span><i></i>20–49</span><span><i></i>50+</span><span><i></i>N/A</span></div>
+<div class="offlineKey" id="volumeKey" hidden><i></i>Dashed · volume in vehicles/min</div>
 <div class="offlineKey" id="offlineKey" hidden><img id="offlineGlyph" alt="">Offline camera · retried automatically</div>
 <div class="offlineKey heldKey" id="heldKey" hidden><i></i>Faded · last reading from an earlier visit</div>
 <div class="keySource"><span id="samplePeriod"></span><span id="coverage"></span></div>
@@ -29,7 +30,6 @@
  <div class="networkTop"><strong id="scope">Connecting</strong><button id="pauseMonitoring" hidden>Pause</button><button id="browseSaved" hidden>Saved samples</button></div>
  <div id="networkStats"><div><button data-directory="measured" title="Cameras with a live or last reading on the map"><b id="recent">—</b>Measured</button></div><div><button data-directory="counting" title="Cameras analyzing video in their turn right now"><b id="counting">—</b>Counting now</button></div><div><button data-directory="queued" title="Cameras waiting for their next turn"><b id="pending">—</b>On queue</button></div></div>
  <p id="capacity"></p>
- <div class="survey" hidden><span id="surveyInfo"></span></div>
 </section>
 <div class="row"><label id="agency"></label><button id="save" title="Save camera" aria-label="Save camera">☆</button></div>
 <h1 id="name">Fly Over Antapani 01</h1>
@@ -54,20 +54,19 @@
 <table><thead><tr><th>Vehicle type</th><th>Total</th></tr></thead><tbody></tbody></table>
 <p id="caption"></p></div>
 <details id="accuracy" hidden>
-<summary>Antapani model test · 40 seconds</summary>
-<p>In a separate daytime recording, the new model matched 33 of 53 reviewed two-wheeler crossings. The original model matched 2. Both used the same lines.</p>
-<div class="row"><span>Precision <b>94%</b></span><span>Recall <b>62%</b></span></div>
-<p>2 extra detections · 20 missed. The test includes motorcycles, scooters and possible bicycles at this camera only.</p>
+<summary>Antapani detector test · 40 seconds</summary>
+<p>On one daytime clip, fast detection matched 44 of 53 reviewed two-wheeler crossings. It missed 9 and produced 7 extra detections.</p>
+<p>Precision 86.3% · Recall 83.0%. Results cover this camera only and can include bicycles.</p>
 </details>
 <div class="actions"><button id="csv">Export CSV</button><button id="rotate" hidden>Focus only</button><button id="live">Connect live</button></div>
 <div class="credit"><a id="provider" href="https://pelindung.bandung.go.id/" target="_blank" rel="noopener">Pelindung Bandung</a><span>·</span><a href="https://isolabandung.or.id/cctv" target="_blank" rel="noopener">Isola directory</a></div><div class="credit"><span id="source">Visual sample</span></div>
 </aside></main>
 <dialog><div class="row"><h2>Traffic Atlas</h2><button id="close">Close</button></div>
-<p>Choose a point on the map or search the city directory. Drag to pan, scroll to zoom and right-drag to rotate. In Congestion mode the short colored sections show local camera estimates. Gray streets have no current estimate. Volume mode keeps the yellow street map and shows crossings per minute on camera markers. Building heights are approximate.</p>
+<p>Choose a point on the map or search the city directory. Drag to pan, scroll to zoom and right-drag to rotate. In Congestion mode the short colored sections show local camera estimates. Solid lines show movement and queues. Dashed lines show crossings per minute when movement data is missing or delayed. Volume mode keeps the yellow street map and shows crossings per minute on camera markers. Building heights are approximate.</p>
 <h3>Bandung Raya sources</h3>
 <p>The <a href="https://isolabandung.or.id/cctv" target="_blank" rel="noopener">Isola directory</a> links to Pelindung, <a href="https://dishub.bandungkab.go.id/cctv/" target="_blank" rel="noopener">Bandung Regency</a>, <a href="https://atcs.bandungbaratkab.go.id/" target="_blank" rel="noopener">West Bandung</a> and <a href="https://smartcity.cimahikota.go.id/cctv" target="_blank" rel="noopener">Cimahi</a>. Its own cameras are in development. Cimahi uses a separate player without local counts. The list includes cameras without reliable coordinates. Availability changes.</p>
 <h3>Motorcycle estimates</h3><p>Fly Over Antapani 01 uses two calibrated lines and a classifier trained on this camera. Green circles mark two-wheeler crossings, including possible bicycles. A custom line switches back to standard tracking. Other cameras use YOLO11n with a local classifier trained on examples labeled by the detector. Two-wheelers include bicycles. Citywide accuracy has yet to be measured.</p>
-<h3>Traffic conditions</h3><p>Congestion uses movement relative to each detected vehicle’s size and the persistence of queues close to the counting line. Camera coordinates and nearby street names give an approximate match. The color applies only to the camera area. No lane bearing, speed in km/h or travel time is inferred. A traffic light, parked vehicles or a blocked view can affect the estimate.</p><p>The Antapani replay updates its road estimate as the clip plays. Saved road samples have their own timestamps and may differ from the crossing-count clips. Fresh readings stay sharp for 45 seconds. Faded readings show earlier visits. The public video stream itself can be delayed.</p><p>Colored markers show the estimated number of vehicles crossing each camera’s counting line per minute. Green means 1–19, amber 20–49 and coral 50 or more. Gray means there is no rate or no recorded crossing. Estimates use at least 12 seconds of video. A low count can indicate a queue or an empty road. The colors measure volume, not speed.</p><p>Choose a marker to see the sample time and vehicle totals by type. A small clock marks a saved reading. Map labels appear where space permits. Zoom in for more detail.</p>
+<h3>Traffic conditions</h3><p>Congestion uses movement relative to each detected vehicle’s size and the persistence of queues close to the counting line. Camera coordinates and nearby street names give an approximate match. The color applies only to the camera area. No lane bearing, speed in km/h or travel time is inferred. A traffic light, parked vehicles or a blocked view can affect the estimate.</p><p>The Antapani replay updates its road estimate as the clip plays. Saved road samples have their own timestamps and may differ from the crossing-count clips. Fresh readings stay sharp for 45 seconds. Faded readings show earlier visits. The public video stream itself can be delayed.</p><p>Colored markers show the estimated number of vehicles crossing each camera’s counting line per minute. Green means 1–19, amber 20–49 and coral 50 or more. Gray means there is no rate or no recorded crossing. Estimates use at least 12 seconds of video. A low count can indicate a queue or an empty road. A /min label always indicates volume. These colors measure crossings. They cannot tell whether traffic is moving freely.</p><p>Choose a marker to see the sample time and vehicle totals by type. A small clock marks a saved reading. Map labels appear where space permits. Zoom in for more detail.</p>
 <h3>Automatic counting lines</h3>
 <p id="summary"></p>
 <p>Use <b>Auto lines</b> in the camera list to find fitted views. A repeat means a tracked vehicle crossed the same line in a later clip. Each line targets the main flow of traffic. Side roads and turning lanes may be missed. If a camera moves, choose <b>Recalibrate line</b> to pause counting and fit a fresh line from live traffic.</p>

@@ -1,5 +1,5 @@
 [Unit]
-Description=Bandung Traffic Atlas single-worker CCTV sampler
+Description=Bandung Traffic Atlas CCTV monitor
 Wants=network-online.target
 After=network-online.target
 StartLimitIntervalSec=300
@@ -12,10 +12,12 @@ WorkingDirectory=/opt/bandung-vps
 StateDirectory=bandung-vps
 StateDirectoryMode=0700
 Environment=PYTHONDONTWRITEBYTECODE=1
-Environment=MODE=rotation
-Environment=PRIORITY=24,25
+Environment=WORKERS=1
+Environment=DETECTOR=fast
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=OMP_NUM_THREADS=1
 EnvironmentFile=-/etc/bandung-vps.conf
-ExecStart=/opt/bandung-vps/.venv/bin/python -u vps.py --mode ${MODE} --priority=${PRIORITY} --data /var/lib/bandung-vps
+ExecStart=/opt/bandung-vps/.venv/bin/python -u traffic.py --workers ${WORKERS} --detector ${DETECTOR} --database /var/lib/bandung-vps/vps.sqlite
 Restart=always
 RestartSec=15
 TimeoutStopSec=30
