@@ -18,17 +18,26 @@ HOLD=3600
 def direct(cams):
     return [i for i,c in enumerate(cams) if not c.get('external')]
 
-def capacity(count,workers=None):
+# Each slot follows one feed in real time. Measured on 720p 25 fps H.264 with detection on every
+# third sampled frame: about 0.2 of a core and 80 MB per feed. Half the cores are left for the rest
+# of the computer, and MAX_SLOTS bounds how many feeds download at once.
+SLOT_CPU=.2
+CPU_SHARE=.5
+SLOT_MEMORY=120*1024**2
+MAX_SLOTS=16
+
+def capacity(count,workers=None,cores=None,available=None):
     if count==0:return 0
     if workers is not None:return max(1,min(count,1+workers))
-    cores=os.cpu_count() or 2
-    try:
-        import psutil
-        mem=psutil.virtual_memory()
-        limit=max(2,min(mem.total//(1024**3),mem.available//(210*1024**2)))
-    except (ImportError,RuntimeError,OSError):
-        limit=max(2,cores//2)
-    return min(count,max(2,min(cores//2,limit)))
+    cores=cores or os.cpu_count() or 2
+    limit=MAX_SLOTS
+    if available is None:
+        try:
+            import psutil
+            available=psutil.virtual_memory().available
+        except (ImportError,RuntimeError,OSError):pass
+    if available is not None:limit=min(limit,available//SLOT_MEMORY)
+    return min(count,max(2,min(int(cores*CPU_SHARE/SLOT_CPU),limit)))
 
 def fresh(row,now):
     ts=row.get('sourceTime')

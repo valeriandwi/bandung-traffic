@@ -9,6 +9,12 @@ class AllFeeds(unittest.TestCase):
         self.assertGreater(live.capacity(506),1)
         self.assertEqual(live.capacity(506,0),1)
         self.assertEqual(live.capacity(506,505),506)
+        # Slots follow measured CPU cost per real-time feed, within memory and the download cap.
+        self.assertEqual(live.capacity(506,cores=4,available=16*1024**3),10)
+        self.assertEqual(live.capacity(506,cores=8,available=16*1024**3),live.MAX_SLOTS)
+        self.assertEqual(live.capacity(506,cores=8,available=600*1024**2),5)
+        self.assertEqual(live.capacity(506,cores=1,available=0),2)
+        self.assertEqual(live.capacity(3,cores=8,available=16*1024**3),3)
     def test_age_and_counts(self):
         data={
             0:dict(status='tracking',sourceTime=105,counts=[0]*8,road={'observed':104}),
