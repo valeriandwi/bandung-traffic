@@ -5,9 +5,9 @@ import argparse, csv, datetime as dt, email.utils, io, json, math, os, re
 import signal, sqlite3, tempfile, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit, urljoin
+from urllib.parse import urlsplit, urljoin, parse_qs
 import mimetypes
-import riders, regional, calibrate, twowheel, congestion, live
+import riders, regional, calibrate, twowheel, congestion, live, daily
 import cv2
 import numpy as np
 import requests
@@ -16,6 +16,7 @@ from scipy.optimize import linear_sum_assignment
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'site' / 'dist'
 CAM = json.loads((WEB/'cameras.json').read_text())
+ROAD_LINKS = json.loads((WEB/'road-links.json').read_text())
 PORT = 8765
 LOCAL = f'http://127.0.0.1:{PORT}'
 ORIGINS = {LOCAL, f'http://localhost:{PORT}', 'https://example.invalid'}
@@ -58,6 +59,8 @@ def init():
         con.execute('CREATE TABLE IF NOT EXISTS evidence (camera_id TEXT PRIMARY KEY, rows TEXT)')
         con.execute('CREATE TABLE IF NOT EXISTS latest (camera_id TEXT PRIMARY KEY, row TEXT)')
         con.execute('CREATE TABLE IF NOT EXISTS backoff (camera_id TEXT PRIMARY KEY, failures INT)')
+        # One congestion estimate per analysed segment, for the daily road ranking.
+        con.execute('CREATE TABLE IF NOT EXISTS roads (processed_wib TEXT, camera INTEGER, level TEXT, seconds REAL, stopped INT, queued INT)')
         saved={key:json.loads(v) for key,v in con.execute('SELECT * FROM learned')}
         for i,c in enumerate(CAM):
             if c['id'] in saved and i!=68:
@@ -341,6 +344,7 @@ def segments(i,mode,model,external=None,sink=None):
         last=seq
         before=tracker.counts.copy()
         prev=elapsed
+        measured=None
         with tempfile.NamedTemporaryFile(suffix='.ts') as f:
             source_clock.end=time.time()
             payload=fetch(url,32*1024*1024)
@@ -387,7 +391,7 @@ def segments(i,mode,model,external=None,sink=None):
                     road=None
                     if not learning:
                         road=motion.step(elapsed,tracker.gates[0] if calibrated else tracker,frame)
-                        if road:road={**road,'observed':round(source_time,2)}
+                        if road:road=measured={**road,'observed':round(source_time,2)}
                         # Until this turn has enough tracks, keep the camera's last congestion estimate.
                         else:road=live.carry_road(state.get(i),time.time())
                     if mode=='focus' or (sink and sink.preview(i)):
@@ -437,6 +441,8 @@ def segments(i,mode,model,external=None,sink=None):
             with db() as con:
                 con.execute('INSERT INTO counts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
                     (stamp(),i,mode,round(elapsed-prev,3),json.dumps([[x/640,y/480,u/640,v/480] for x,y,u,v in riders.LINES] if calibrated else gate),*[v-u for v,u in zip(tracker.counts,before)]))
+                if measured:
+                    con.execute('INSERT INTO roads VALUES (?,?,?,?,?,?)',(stamp(),i,measured['level'],measured['seconds'],measured['stopped'],measured['queued']))
         if mode=='rotation':break
         if mode=='parallel':yield .2
 
@@ -542,6 +548,13 @@ class Handler(BaseHTTPRequestHandler):
         if path==f'/frame/{selected}':
             img=images.get(selected) if active() and live.fresh(state.get(selected,{}),time.time()) else None
             return self.send(img or b'','image/jpeg',200 if img else 404)
+        if path=='/daily':
+            with db() as con:
+                available=daily.days(con)
+                day=parse_qs(urlsplit(self.path).query).get('day',[None])[0]
+                if day not in available:day=available[0] if available else dt.datetime.now(WIB).date().isoformat()
+                out=daily.report(con,day,CAM,ROAD_LINKS)
+            return self.send(json.dumps(dict(out,days=available)).encode())
         if path=='/counts.csv':
             buffer=io.StringIO()
             writer=csv.writer(buffer)
