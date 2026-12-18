@@ -31,6 +31,14 @@ Keep the Mac awake and the Python service running. Closing a browser tab leaves 
 
 In All cameras mode, the general tracker uses optical flow between neural network detections, refreshing detections every two to five analysis frames depending on load. On nearly static background views with zero detections, inference can wait up to two seconds. The motion check uses the last empty detection frame as its reference. Fast or small vehicles may be missed. The accuracy figures below apply only to the separate Antapani model, which keeps its original detector cadence. For general views, choose Focus only to run detection on each analyzed frame starting with the next segment.
 
+## Daily traffic
+
+**Daily** in the header opens the day's estimate from the local history: vehicle crossings for the whole day by type, and every road ranked from the worst traffic to the best (or the reverse). It needs the Python service, and `/daily?day=YYYY-MM-DD` returns the same report as JSON.
+
+Each camera is only analysed in turns, so the day is built hour by hour. A camera's rate in an hour is the vehicles it counted divided by the video seconds analysed in that hour, with at least 12 seconds of video. An hour the camera missed while others were screened uses its own average rate for the day, scaled by how busy that hour was at the other cameras (the median ratio of their rate in that hour to their own average). The hourly rates times 3600 add up to the camera's day. Hours when the service was stopped are left out and shown as gaps, so a day is only complete when the service ran all day.
+
+The total adds every measured camera, so a vehicle that passes several cameras is counted at each one. It is a count of crossings at camera points, not of distinct vehicles. A road shows the average per camera on that road, with roads named by the matched OpenStreetMap street or the camera title. Roads are ranked by their congestion readings, scored moving 0, slow 1, heavy 2 and stopped 3, then by vehicles per day. Each analysed segment saves its congestion estimate in the `roads` table, so road rankings start from the first day this version runs; counts from earlier days still give daily totals.
+
 ## Server monitoring
 
 For 24/7 monitoring on Linux, use the [server guide](SERVER.md). The server runs continuously once deployed.

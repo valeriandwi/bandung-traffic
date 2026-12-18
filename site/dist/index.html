@@ -5,7 +5,7 @@
  <link rel="stylesheet" href="maplibre-gl.css"><link rel="stylesheet" href="leaflet.css"><link rel="stylesheet" href="MarkerCluster.css"><link rel="stylesheet" href="styles.css">
 </head><body>
 <header><div class="brand"><svg width="35" height="35" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="4"><path d="M2 29 15 6h6L8 29zm13 0L25 12l9 17H22l4-7"/></svg>Bandung<span>Traffic Atlas</span></div>
-<div class="group"><time id="clock"></time><button id="engine" class="connect">Connect Python</button><button id="help" aria-label="About this dashboard" class="circle">?</button></div></header>
+<div class="group"><time id="clock"></time><button id="dailyOpen" class="circle wide">Daily</button><button id="engine" class="connect">Connect Python</button><button id="help" aria-label="About this dashboard" class="circle">?</button></div></header>
 <main><div id="map" aria-label="Bandung CCTV map"></div><div id="mapTags" role="group" aria-label="Traffic volume and congestion"></div><div id="notice" hidden></div>
 <div id="explore">
 <div class="search"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="query" type="search" placeholder="Search cameras" aria-label="Search all cameras"><button id="listToggle" title="Browse all cameras">523</button></div>
@@ -76,5 +76,15 @@
 <p>The live view is hidden until you choose <b>Show live view</b>. Close the camera panel with ×, and open it again with <b>Panel</b> or by choosing a camera. Use <b>Set line</b> across a lane to define the counting boundary. Edits restart counting. Counts reflect video time processed. Local history records completed segments, including short samples, with processing timestamps in WIB.</p>
 <p>Saved samples opens the recorded 18 Dec 2026 data. Live mode hides old readings when the engine disconnects. The desktop service continues after closing this tab unless paused. The camera clock can lag behind the current time.</p>
 <button id="retry" class="on">Connect to Python</button> <a href="http://127.0.0.1:8765/" target="_blank" rel="noopener">Local dashboard</a><p id="feedback"></p></dialog>
-<script src="maplibre-gl.js"></script><script src="leaflet.js"></script><script src="leaflet.markercluster.js"></script><script src="atlas.js"></script><script src="vehicles.js"></script><script src="app.js"></script>
+<dialog id="daily" aria-labelledby="dailyTitle"><div class="row"><h2 id="dailyTitle">Daily traffic</h2><button id="dailyClose">Close</button></div>
+<div class="row dailyPick"><select id="dailyDay" aria-label="Day"></select><div class="modeSwitch" role="group" aria-label="Ranking order"><button data-order="worst" class="on" aria-pressed="true">Worst first</button><button data-order="best" aria-pressed="false">Best first</button></div></div>
+<p id="dailyEmpty" hidden></p>
+<div id="dailyBody" hidden>
+<div class="dailyTotal"><strong id="dailyVehicles">—</strong><span>estimated vehicle crossings</span></div>
+<p id="dailyScope" class="dailyNote"></p>
+<div id="dailyTypes" class="dailyTypes"></div>
+<ol id="dailyRoads" class="dailyRoads"></ol>
+<details><summary>How the estimate works</summary><p>Each camera is analysed in short turns. For every hour, a camera's rate is the vehicles it counted divided by the video seconds it analysed in that hour. An hour the camera missed uses its own average rate scaled by how busy that hour was at the other cameras. The hourly rates add up to the day. Hours when the service was stopped are left out.</p><p>The total adds every measured camera, so a vehicle passing several cameras is counted at each one. A road shows the average per camera on that road. Roads are ranked by their congestion readings, then by vehicles per day.</p></details>
+</div></dialog>
+<script src="maplibre-gl.js"></script><script src="leaflet.js"></script><script src="leaflet.markercluster.js"></script><script src="atlas.js"></script><script src="vehicles.js"></script><script src="app.js"></script><script src="daily.js"></script>
 </body></html>
