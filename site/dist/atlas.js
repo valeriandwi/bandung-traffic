@@ -39,7 +39,7 @@ function center(i=id){
  else map.flyTo({center:at(i),zoom:15.4,pitch:view3?57:0,bearing:view3?-27:0,offset:pad(),duration:1100});
 }
 function refreshMap(){
- updateRoads();scheduleTags();
+ updateRoads();Vehicles.refresh();scheduleTags();
  if(flat){markers.clearLayers();cams.forEach((c,i)=>{
   if(!mapped(i)||!inRegion(i))return;
   const icon=offline(i)?L.divIcon({className:'',html:'<img class="pin offlinePin '+(id===i?'chosen':'')+'" src="'+OFFLINE_ICON+'" width="20" height="20" alt="">',iconSize:[20,20]})
@@ -95,8 +95,9 @@ function initMap(){
  map.on('click',e=>{
  const f=map.queryRenderedFeatures([[e.point.x-6,e.point.y-6],[e.point.x+6,e.point.y+6]],{layers:['markers','offline-markers']});
  if(!f.length){
-  const road=map.queryRenderedFeatures(e.point,{layers:['road-traffic','road-volume']})[0];
-  if(road)choose(road.properties.i);
+  const road=map.queryRenderedFeatures([[e.point.x-4,e.point.y-4],[e.point.x+4,e.point.y+4]],{layers:['road-traffic','road-volume']})[0];
+  const car=road?null:Vehicles.pick(e);
+  if(road)choose(road.properties.i);else if(car!==null)choose(car);
   return
  }
  if(f.length>1&&map.getZoom()<16.7){map.easeTo({center:e.lngLat,zoom:Math.min(18,map.getZoom()+2),offset:pad()});return}
@@ -267,6 +268,7 @@ function setupRoads(){
   });
   map.on('mouseleave',layer,()=>{map.getCanvas().style.cursor='';tip?.remove()})
  }
+ Vehicles.setup()
 }
 function roadWhen(r){
  return (r.volume?'Volume · ':'')+(r.playback?'Replay · '+playbackSecond+' s':r.snapshot?'Saved '+new Date(r.observed*1000).toLocaleString('en-GB',{timeZone:'Asia/Jakarta',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})+' WIB':r.held?'Screened '+ago(r.age)+' ago · last reading':r.age+'s ago · delayed feed')

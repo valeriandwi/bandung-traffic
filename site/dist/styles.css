@@ -24,11 +24,13 @@ aside{top:var(--gap);bottom:var(--gap);right:var(--gap);width:var(--panel);paddi
 @media(max-width:760px){.nav{top:163px}}
 
 .key{display:block;width:298px;max-width:calc(100% - 24px);padding:11px 14px;line-height:1.35}
+.keyTitle{flex-wrap:wrap}
 .keyTitle,.swatches,.keySource,.volNumbers{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .keyTitle strong{font-size:.93rem}.keySource{font-size:.77rem;color:#c4c7cb;margin-top:8px}
 .key #coverage,.key span{display:inline-flex;align-items:center;gap:5px}
-#tagToggle{padding:3px 7px;background:#ffffff0b;font-size:.8rem;border:1px solid var(--border)}
-#tagToggle[aria-pressed=true]{color:var(--y)}
+#tagToggle,#vehicleToggle{padding:3px 7px;background:#ffffff0b;font-size:.8rem;border:1px solid var(--border)}
+#tagToggle[aria-pressed=true],#vehicleToggle[aria-pressed=true]{color:var(--y)}
+#vehicleCount{font-size:.75rem;color:var(--muted,#9aa);font-variant-numeric:tabular-nums;white-space:nowrap}
 .swatches{margin-top:9px;font-size:.84rem}
 .key .swatches span:nth-child(1) i{background:#58e1af}
 .key .swatches span:nth-child(2) i{background:#ffb547}
