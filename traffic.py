@@ -2,7 +2,7 @@
 Run python3 traffic.py --open. See README.md for operating limits.
 """
 import argparse, csv, datetime as dt, email.utils, io, json, math, os, re
-import sqlite3, tempfile, threading, time, webbrowser
+import signal, sqlite3, tempfile, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, urljoin
@@ -34,6 +34,8 @@ fleet_mode=False
 direct_ids=live.direct(CAM)
 source_clock=threading.local()
 custom, images, assignments = {}, {}, {}
+# Learning progress per feed and failure counts per feed. Both survive a restart, see save().
+evidence, backoff = {}, {}
 history = ROOT/'counts.sqlite'
 baseline=json.loads((ROOT/'calibration.json').read_text()) if (ROOT/'calibration.json').exists() else {}
 automatic={int(k):v for k,v in baseline.items() if v.get('gate') and CAM[int(k)]['id']==v['id']}
@@ -53,6 +55,9 @@ def init():
         con.execute('CREATE TABLE IF NOT EXISTS lines (id INTEGER PRIMARY KEY, pts TEXT)')
         con.execute('CREATE TABLE IF NOT EXISTS counts (processed_wib TEXT, camera INTEGER, mode TEXT, seconds REAL, gate TEXT, a2w INT, acar INT, atruck INT, abus INT, b2w INT, bcar INT, btruck INT, bbus INT)')
         con.execute('CREATE TABLE IF NOT EXISTS learned (camera_id TEXT PRIMARY KEY, details TEXT)')
+        con.execute('CREATE TABLE IF NOT EXISTS evidence (camera_id TEXT PRIMARY KEY, rows TEXT)')
+        con.execute('CREATE TABLE IF NOT EXISTS latest (camera_id TEXT PRIMARY KEY, row TEXT)')
+        con.execute('CREATE TABLE IF NOT EXISTS backoff (camera_id TEXT PRIMARY KEY, failures INT)')
         saved={key:json.loads(v) for key,v in con.execute('SELECT * FROM learned')}
         for i,c in enumerate(CAM):
             if c['id'] in saved and i!=68:
@@ -63,6 +68,48 @@ def init():
         for row in con.execute('SELECT * FROM counts WHERE rowid IN (SELECT max(rowid) FROM counts GROUP BY camera)'):
             stamp,i,mode,seconds,line,*tally=row
             state[i]=dict(status='sampled',stamp=stamp,seconds=seconds,counts=tally,mode=mode,gate=json.loads(line))
+        index={c['id']:i for i,c in enumerate(CAM)}
+        evidence.update({index[k]:json.loads(v) for k,v in con.execute('SELECT * FROM evidence') if k in index})
+        backoff.update({index[k]:n for k,n in con.execute('SELECT * FROM backoff') if k in index})
+        now=time.time()
+        for k,v in con.execute('SELECT * FROM latest'):
+            row=json.loads(v)
+            if k in index and live.holdable(row,now):state[index[k]]=row
+
+def keepable(row,now):
+    return row.get('status') in ('tracking','sampling','recent','held') and row.get('sourceTime') is not None \
+        and row.get('windowCounts',row.get('counts')) is not None and -10<=now-row['sourceTime']<=live.HOLD
+
+def save(now=None):
+    """Write the last reading of each feed and the offline back-off. One transaction, so a crash keeps the previous copy."""
+    now=time.time() if now is None else now
+    with LOCK:rows=[(CAM[i]['id'],json.dumps({**r,'status':'recent'},default=float)) for i,r in state.items() if keepable(r,now)]
+    failures=dict(pool.rotation.failures) if pool else dict(backoff)
+    with db() as con:
+        con.execute('DELETE FROM latest')
+        con.executemany('INSERT INTO latest VALUES (?,?)',rows)
+        con.execute('DELETE FROM backoff')
+        con.executemany('INSERT INTO backoff VALUES (?,?)',[(CAM[i]['id'],n) for i,n in failures.items()])
+
+def keep(i,rows):
+    """Save a feed's partial learning, so a new turn or a restart continues from it."""
+    rows=[list(r) for r in rows[-160:]]
+    if rows==evidence.get(i):return
+    with db() as con:con.execute('REPLACE INTO evidence VALUES (?,?)',(CAM[i]['id'],json.dumps(rows)))
+    with LOCK:evidence[i]=rows
+
+def forget(i):
+    with db() as con:con.execute('DELETE FROM evidence WHERE camera_id=?',(CAM[i]['id'],))
+    with LOCK:evidence.pop(i,None)
+
+def learner(i,gate=None):
+    """A learning tracker that starts from the feed's saved evidence. Later turns get new time windows."""
+    tracker=Counter(gate or DEFAULT)
+    tracker.learn=True
+    rows=evidence.get(i,[])
+    tracker.evidence=[list(r) for r in rows]
+    tracker.window0=1+max((r[4] for r in rows if isinstance(r[4],int)),default=-1)
+    return tracker
 
 class Detector:
     def __init__(self,shared=None,provider='CPUExecutionProvider',threads=3):
@@ -124,6 +171,7 @@ class Counter:
         self.tracks=[]
         self.learn=False
         self.evidence=[]
+        self.window0=0
         self.counts=[0]*8
     def step(self,now,hits):
         tracks=self.tracks=[a for a in self.tracks if now-a['time']<.7]
@@ -150,7 +198,7 @@ class Counter:
             if self.learn and len(a['path'])<48:
                 a['path'].append(pos)
                 if a['n']>=5 and max(a['votes'])/a['n']>=.28:
-                    row=calibrate.segment(a['path'],int(a['start_time']//2))
+                    row=calibrate.segment(a['path'],self.window0+int(a['start_time']//2))
                     if row:
                         if 'sample' in a:self.evidence[a['sample']]=row
                         else:
@@ -225,8 +273,7 @@ def segments(i,mode,model,external=None,sink=None):
         return active() and ((i==selected) if mode=='focus' else (rotating and i!=selected))
     calibrated=profile=='antapani-v2'
     learning=profile=='learning'
-    tracker=Antapani() if calibrated else Counter(gate or DEFAULT)
-    if learning:tracker.learn=True
+    tracker=Antapani() if calibrated else learner(i,gate) if learning else Counter(gate or DEFAULT)
     motion=congestion.Movement()
     window=live.Window()
     candidate=None
@@ -244,8 +291,7 @@ def segments(i,mode,model,external=None,sink=None):
         gap=0 if last is None else max(0,seq-last-1)
         if last is not None and (seq!=last+1 or time.time()-previous_end>live.FRESH):
             if mode=='parallel':
-                tracker=Antapani() if calibrated else Counter(gate or DEFAULT)
-                if learning:tracker.learn=True
+                tracker=Antapani() if calibrated else learner(i,gate) if learning else Counter(gate or DEFAULT)
                 elapsed=0.
                 last_fit=0
             window=live.Window(tracker.counts)
@@ -333,12 +379,14 @@ def segments(i,mode,model,external=None,sink=None):
                 with db() as con:
                     con.execute('REPLACE INTO learned VALUES (?,?)',(CAM[i]['id'],json.dumps(candidate)))
                 with LOCK:automatic[i]=candidate
+                forget(i)
                 return
-            if mode=='rotation':break
-            if mode=='parallel':yield .2
             if len(tracker.evidence)>160:
                 tracker.tracks.clear()
                 tracker.evidence=tracker.evidence[-50:]
+            keep(i,tracker.evidence)
+            if mode=='rotation':break
+            if mode=='parallel':yield .2
             continue
         if sink:
             if elapsed>prev and wanted():
@@ -414,6 +462,7 @@ class Handler(BaseHTTPRequestHandler):
                 with db() as con:
                     con.execute('REPLACE INTO learned VALUES (?,?)',(CAM[i]['id'],'{}'))
                 with LOCK:automatic.pop(i,None)
+                forget(i)
             elif data.get('reset'):
                 with db() as con:con.execute('DELETE FROM lines WHERE id=?',(i,))
                 custom.pop(i,None)
@@ -467,6 +516,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.send((WEB/name).read_bytes(),mimetypes.guess_type(name)[0] or 'application/octet-stream')
         self.send(code=404)
 
+def stopped(*_):raise KeyboardInterrupt
+
+def saver():
+    while True:
+        time.sleep(30)
+        try:save()
+        except Exception as ex:print('Could not save readings:',ex,flush=True)
+
 def main():
     global rotating,selected,continuous,slots,pool,fleet_mode
     ap=argparse.ArgumentParser()
@@ -498,9 +555,12 @@ def main():
         pool=live.CameraPool(globals(),slots-1)
         threading.Thread(target=pool.start,name='camera-pool',daemon=True).start()
         print('Full directory mode',len(direct_ids),'eligible cameras,',slots,'parallel slots',flush=True)
+    threading.Thread(target=saver,name='saver',daemon=True).start()
+    signal.signal(signal.SIGTERM,stopped)
     if opts.open:webbrowser.open(LOCAL)
     try:server.serve_forever()
     except KeyboardInterrupt:
         if pool:pool.stop.set()
         server.server_close()
+        save()
 if __name__=='__main__':main()

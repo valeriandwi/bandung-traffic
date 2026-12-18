@@ -59,4 +59,45 @@ class Checks(unittest.TestCase):
         print('Sample network detections over 60 frames',n,'Estimated crossings',c.counts)
         self.assertGreater(n,0)
         self.assertGreater(sum(c.counts),0)
+    def test_restart_keeps_learning(self):
+        import tempfile,time,traffic,live
+        from pathlib import Path
+        from unittest import mock
+        folder=tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        names=['history','state','custom','automatic','evidence','backoff','pool']
+        old={k:getattr(traffic,k) for k in names}
+        self.addCleanup(lambda:[setattr(traffic,k,v) for k,v in old.items()])
+        traffic.history=Path(folder.name)/'counts.sqlite'
+        for k in names[1:-1]:setattr(traffic,k,{})
+        traffic.pool=None
+        traffic.init()
+        now=time.time()
+        rows=[[.1,.2,.1,.8,0],[.2,.2,.2,.8,1],[.3,.2,.3,.8,1]]
+        traffic.keep(5,rows)
+        traffic.state[7]=dict(status='sampling',sourceTime=now-100,windowSeconds=12,windowCounts=[1,2,0,0,0,1,0,0],road=dict(level="slow",observed=now-100))
+        traffic.state[8]=dict(status='unavailable',message='Video unavailable')
+        traffic.pool=mock.Mock()
+        traffic.pool.rotation=live.Rotation([7,9])
+        traffic.pool.rotation.done(9,False);traffic.pool.rotation.done(9,False)
+        traffic.save(now)
+        # A new process starts with empty memory and reads it all back.
+        for k in names[1:-1]:setattr(traffic,k,{})
+        traffic.pool=None
+        traffic.init()
+        self.assertEqual(traffic.evidence[5],rows)
+        tracker=traffic.learner(5)
+        self.assertEqual(tracker.evidence,rows)
+        self.assertEqual(tracker.window0,2)
+        self.assertEqual(traffic.state[7]['windowCounts'],[1,2,0,0,0,1,0,0])
+        self.assertEqual(live.clean(traffic.state,now)[7]['status'],'held')
+        self.assertNotIn(8,traffic.state)
+        rotation=live.Rotation([7,9])
+        rotation.restore(traffic.backoff)
+        self.assertEqual(rotation.failures,{9:2})
+        self.assertTrue(rotation.resting(9))
+        traffic.forget(5)
+        traffic.evidence.clear();traffic.init()
+        self.assertNotIn(5,traffic.evidence)
+
 if __name__=='__main__':unittest.main()
