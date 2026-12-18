@@ -1,0 +1,4 @@
+# Use rotation, priority or economy. Restart bandung-vps after editing.
+MODE=rotation
+# Example priority list, used only by priority mode. Run vps.py --list for indices.
+PRIORITY=24,25

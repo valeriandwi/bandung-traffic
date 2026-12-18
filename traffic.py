@@ -304,7 +304,7 @@ def segments(i,mode,model,external=None,sink=None):
         prev=elapsed
         with tempfile.NamedTemporaryFile(suffix='.ts') as f:
             source_clock.end=time.time()
-            payload=fetch(url,32*1024*1024)
+            payload=fetch(url,(16 if mode=='vps' else 32)*1024*1024)
             previous_end=source_clock.end
             if time.time()-previous_end>live.FRESH:raise ValueError('Delayed segment')
             if not wanted():return
@@ -318,13 +318,24 @@ def segments(i,mode,model,external=None,sink=None):
             fps=cap.get(cv2.CAP_PROP_FPS)
             if not 1<=fps<=100:fps=25.
             duration=cap.get(cv2.CAP_PROP_FRAME_COUNT)/fps
+            bounded=mode=='vps'
+            if bounded and not 0<duration<120:
+                cap.release()
+                raise ValueError('Unknown or excessive segment duration')
             if not 0<duration<120:duration=0.
-            rate=6 if calibrated or mode=='focus' else 5
+            rate=6 if calibrated or mode=='focus' else (4 if bounded else 5)
             n=decoded=last_sample=0
-            fast=live.Interframe() if not calibrated and mode in ('focus','parallel') and rotating and slots>1 else None
+            fast_mode=bounded or (mode in ('focus','parallel') and rotating and slots>1)
+            fast=live.Interframe() if not calibrated and fast_mode else None
             started=time.monotonic()
             try:
-                while wanted() and cap.grab():
+                if bounded:
+                    # Skip the start of long clips without allocating images or doing inference.
+                    skip=max(0,int((duration-sink.seconds)*fps))
+                    duration-=skip/fps
+                    for _ in range(skip):
+                        if not wanted() or not cap.grab():break
+                while wanted() and (not bounded or n<int(sink.seconds*fps)) and cap.grab():
                     n+=1
                     elapsed=prev+n/fps
                     if n>1 and int((n-1)*rate/fps)==int((n-2)*rate/fps):continue
@@ -385,13 +396,14 @@ def segments(i,mode,model,external=None,sink=None):
                 tracker.tracks.clear()
                 tracker.evidence=tracker.evidence[-50:]
             keep(i,tracker.evidence)
-            if mode=='rotation':break
+            if mode in ('rotation','vps'):break
             if mode=='parallel':yield .2
             continue
         if sink:
             if elapsed>prev and wanted():
                 actual=[[x/640,y/480,u/640,v/480] for x,y,u,v in riders.LINES] if calibrated else gate
                 sink.commit(i,actual,round(elapsed-prev,3),[v-u for v,u in zip(tracker.counts,before)],gap,decoded)
+            if mode=='vps':break
             continue
         if elapsed>prev:
             with db() as con:

@@ -204,17 +204,17 @@ function syncRoadReplay(){
 for(const event of ['play','timeupdate','seeked','ended'])$('video').addEventListener(event,syncRoadReplay);
 const roadKey={moving:['Moving','#37de89'],slow:['Slow','#ffb32c'],heavy:['Heavy','#ff4d48'],stopped:['Stopped','#bb1744']};
 function condition(i){
- const snapshot=showSaved&&!connected&&!server;
+ const snapshot=(past&&connected&&!paused)||(showSaved&&!connected&&!server);
  if(!snapshot&&(!connected||paused))return null;
  const playing=isPlayback(i);
- const r=playing?replayMotion[playbackSecond]:snapshot?roadSamples[i]:reading(i)?.road;
+ const r=playing?replayMotion[playbackSecond]:snapshot&&!past?roadSamples[i]:reading(i)?.road;
  if(playing&&r&&roadKey[r.level]){
   return {...r,observed:0,text:roadKey[r.level][0],color:roadKey[r.level][1],snapshot:true,playback:true,segment:roadLinks[i]}
  }
  if(!r||!Object.hasOwn(roadKey,r.level)||!Number.isFinite(r.observed))return null;
  const age=currentTime()-r.observed;
  // Between rotation turns a road keeps its last estimate, faded, for up to an hour.
- if(!snapshot&&(age>HOLD||age< -10||states[i]?.status==='unavailable'))return null;
+ if(!snapshot&&(age>(overview?.vps?45:HOLD)||age< -10||states[i]?.status==='unavailable'))return null;
  const [text,color]=roadKey[r.level];
  return {...r,text,color,snapshot,held:!snapshot&&age>45,age:Math.max(0,Math.round(age)),segment:roadLinks[i]};
 }
@@ -248,7 +248,7 @@ function setupRoads(){
  map.on('mouseleave','road-traffic',()=>{map.getCanvas().style.cursor='';tip?.remove()})
 }
 function roadWhen(r){
- return r.playback?'Replay · '+playbackSecond+' s':r.snapshot?'Saved '+new Date(r.observed*1000).toLocaleTimeString('en-GB',{timeZone:'Asia/Jakarta'})+' WIB':r.held?'Screened '+ago(r.age)+' ago · last reading':r.age+'s ago · delayed feed'
+ return r.playback?'Replay · '+playbackSecond+' s':r.snapshot?'Saved '+new Date(r.observed*1000).toLocaleString('en-GB',{timeZone:'Asia/Jakarta',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})+' WIB':r.held?'Screened '+ago(r.age)+' ago · last reading':r.age+'s ago · delayed feed'
 }
 function updateRoads(){
  const data=roadFeatures();
@@ -268,7 +268,7 @@ function showRoads(){
  hide('#roadCard',!roadMode||!!cams[id].external);
  if(roadMode){
   const n=roadFeatures().features.length;
-  text('#samplePeriod',paused?'Paused':connected?'Latest reading per camera':showSaved?'Saved · 18 Dec 2026':'Disconnected');
+  text('#samplePeriod',paused?'Paused':connected?(past?'History · 24 h':overview?.vps?'Last 45 seconds':'Latest reading per camera'):showSaved?'Saved · 18 Dec 2026':'Disconnected');
   text('#coverage',n+' road views');
   $('#roadCard').style.setProperty('--road',r?.color||'#919da9');
   text('#roadName',link?'Near '+link.name:'Camera view only');

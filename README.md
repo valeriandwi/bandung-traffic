@@ -1,5 +1,9 @@
 # Bandung Traffic Atlas
 
+## Small Linux VPS
+
+For 2 GB RAM and 2 vCPUs, use the [single-worker setup](VPS.md). It offers rotation, priority junctions and economy mode, a ten-visit pilot and automatic startup with systemd. Coverage is sampled. Desktop defaults are unchanged.
+
 ## Local monitoring
 
 **All cameras** starts with Python. It schedules the 506 direct streams in the bundled directory. The 17 Cimahi listings open in the provider player. Some streams may be offline, too old to use or still learning a counting line.

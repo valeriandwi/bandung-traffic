@@ -1,4 +1,5 @@
 'use strict';
+let past=false;
 let overview=null,paused=false,showSaved=false,retryAt=0,receivedAt=0,offset=0;
 let id=68,states={},cams=[],lines={},connected=false,rotate=true,drawing=null,filter='all',frameURL='',lastId=-1,busy=false,connecting=false;
 const server=document.documentElement.hasAttribute('data-server');
@@ -48,11 +49,13 @@ function reading(i){
  if(showSaved&&!server&&!connected)return i===68?reviewed:(archive[i]||{});
  const r=states[i]||{};
  if(!connected||paused)return {};
+ if(past)return r.archived&&currentTime()-r.sourceTime<=86400?r:{};
+ if(r.archived)return {};
  if(r.status==='sampled'&&!r.sourceTime)return {};
  const age=r.sourceTime?currentTime()-r.sourceTime:0;
  // Between rotation turns a camera keeps its last reading, marked held, until its next turn replaces it.
  if(r.sourceTime&&age>45){
-  if(r.counts&&age<=HOLD&&['recent','held'].includes(r.status))return {...r,status:'held',age};
+  if(!overview?.vps&&r.counts&&age<=HOLD&&['recent','held'].includes(r.status))return {...r,status:'held',age};
   return {status:'delayed',message:'No recent measurement'}
  }
  return r
@@ -63,16 +66,24 @@ function networkPanel(){
  const info=overview,live=connected&&!paused&&!!info;
  const mode=paused?'paused':connected?'live':showSaved?'saved':'waiting';
  $('#network').dataset.state=mode;
- hide('#networkStats',!live);
+ hide('.survey',!live||!info?.vps);hide('#networkStats',!live||past);
  hide('#pauseMonitoring',!connected||server||!info);
- hide('#offlineKey',!connected||paused);
- hide('#heldKey',!connected||paused||server);
+ hide('#offlineKey',!connected||paused||past);
+ hide('#heldKey',!connected||paused||server||!!info?.vps);
  hide('#browseSaved',server||connected);
  text('#browseSaved',showSaved?'Connect live':'Saved samples');
  text('#pauseMonitoring',paused?'Resume':'Pause');
  text('#scope',paused?'Monitoring paused':!connected?(showSaved?'Saved samples':'Waiting for service'):info?.scope==='focus'?'Selected camera only':info?'All cameras · '+info.eligible+' feeds':'Connected');
  if(live){
   text('#counting',info.counting);text('#recent',info.measured??info.freshCounts+(info.held||0));text('#pending',info.queued);
+  if(info.vps){
+  const v=info.vps;
+  text('#scope',past?'History · last 24 hours':'VPS · '+v.mode+' · '+info.eligible+' feeds');
+  text('#capacity',past?'Latest successful samples at different times. Check the timestamp on each camera.':(v.active==null?'Between visits':'Sampling '+title(v.active))+' · '+info.offline+' unavailable · '+info.learning+' learning · 45 s expiry');
+  text('#surveyInfo',v.attempted+' checked · '+v.measured+' measured in 24 h'+(v.passMinutes?' · ~'+v.passMinutes+' min per pass':''));
+  text('#archive',past?'Recent only':'Latest samples');$('#archive').setAttribute('aria-pressed',String(past));
+   return
+  }
   const cap=info.scope==='focus'?'Preview only':info.capacity+' parallel slots';
   text('#capacity',cap+' · '+info.learning+' learning · '+info.offline+' offline · '+(info.held||0)+' held · '+info.delayed+' delayed. Live counts last 45 s. Between turns the map keeps each camera\'s last reading, faded, for up to an hour.');
  }else text('#capacity',paused?'Capture and counting are paused.':connected?'Reading camera status…':showSaved?'Recorded on 18 Dec 2026. Live monitoring is disconnected.':server?'Reconnecting to the server.':'Start the local Python service. The map will reconnect automatically.')
@@ -139,7 +150,7 @@ document.querySelectorAll('[data-directory]').forEach(button=>button.onclick=()=
 $('#save').onclick=()=>{if(saved.has(id))saved.delete(id);else saved.add(id);localStorage.setItem('atlas-favorites',JSON.stringify([...saved]));render()};
 function choose(i){
  id=i;playbackSecond=-1;drawing=null;setPanel(true);dropdown(false);$('#query').value='';$('#feed').removeAttribute('src');lastId=-1;
- if(connected&&!server&&!cams[id].external)control({});
+ if(connected&&!server&&!cams[id].external&&!past)control({});
  refreshMap();center(i);render();$('aside').scrollTop=0;
 }
 function gate(g){
@@ -152,23 +163,23 @@ function render(){
  networkPanel();
  const cam=cams[id],ext=!!cam.external,viewer=$('#viewer');
  hide('#viewer',!ext);
- if(ext&&showLive&&viewer.getAttribute('src')!==cam.source)viewer.src=cam.source;
- if((!ext||!showLive)&&viewer.hasAttribute('src'))viewer.removeAttribute('src');
+ if(ext&&!past&&showLive&&viewer.getAttribute('src')!==cam.source)viewer.src=cam.source;
+ if((past||!ext||!showLive)&&viewer.hasAttribute('src'))viewer.removeAttribute('src');
  text('#provider',cam.region==='Kota Bandung'?'Pelindung Bandung':cam.region+' · Open player');
  $('#provider').href=cam.source||'https://pelindung.bandung.go.id/';
  const r=reading(id),volume=trafficAt(id),sample=showSaved&&!server&&!connected&&id===68,live=connected&&r.status==='tracking'&&(r.mode==='focus'||r.mode==='server'),counts=r.counts;
  text('#agency',cams[id].dinas+'  /  CCTV');text('#name',title(id));text('#save',saved.has(id)?'★':'☆');
  text('#coords',mapped(id)?at(id).reverse().map(v=>v.toFixed(5)).join(', '):'Coordinates unavailable');
  hide('#center',!mapped(id));hide('video',!sample);if(!sample)$('video').pause();
- hide('#feed',!live||lastId!==id);hide('#blank',ext||sample||live&&lastId===id||(!connected&&!!r.archived));hide('#picture',!showLive||!sample&&!connected&&!!r.archived);
+ hide('#feed',!live||lastId!==id);hide('#blank',ext||sample||live&&lastId===id||(!connected&&!!r.archived));hide('#liveToggle',past);hide('#picture',past||!showLive||!sample&&!connected&&!!r.archived);
  if(!showLive)$('video').pause();
  text('#liveToggle',showLive?'Hide live view':'Show live view');$('#liveToggle').setAttribute('aria-expanded',String(showLive));
- text('#blank',paused?'Monitoring paused':r.status==='delayed'?'Waiting for fresh video…':!connected?(server?'Connecting to monitoring service…':'Connect the Python service to analyze this camera.'):r.status==='unavailable'?'Stream unavailable · '+r.message+' · Retrying automatically':server&&!r.status?'Waiting for a server worker…':'Opening camera stream…');
+ text('#blank',paused?'Monitoring paused':r.status==='delayed'?'Waiting for fresh video…':!connected?(server?'Connecting to monitoring service…':'Connect the Python service to analyze this camera.'):r.status==='unavailable'?'Stream unavailable · '+r.message+' · Retrying automatically':server&&!r.status?'Waiting for a server worker…':overview?.vps?(r.status==='recent'?'Visit complete · Counts below':r.status==='sampling'?'Processing segment…':'Waiting for this camera’s turn'):'Opening camera stream…');
  hide('#badge',!sample&&!live);text('#badge',sample?'REPLAY':server?'SERVER · DELAYED':'LIVE · DELAYED');
- text('#when',paused?'Monitoring paused':ext?'Provider player · No ML counts':sample?'18 Dec 2026 · 09:17:15 WIB':r.stamp?(volume.saved?'Saved ':'Processed ')+r.stamp.slice(0,10)+' · '+r.stamp.slice(11,19)+' WIB':connected?'Waiting for a segment':'Directory only');
+ text('#when',paused?'Monitoring paused':ext?'Provider player · No ML counts':sample?'18 Dec 2026 · 09:17:15 WIB':r.stamp?(volume.saved?'Saved ':'Processed ')+r.stamp.slice(0,10)+' · '+r.stamp.slice(11,19)+' WIB':connected?(past?'No sample in the last 24 hours':'Waiting for a segment'):'Directory only');
  const kind=lineMode(id),repeat=auto?.[id]?.[1]??baseline[id]?.[1]??0;
  const learning=r.profile==='learning'||kind==='learning';
- hide('#gate',!live||learning&&!drawing);hide('#restore',!lines[id]||!connected);
+ hide('#gate',!live||learning&&!drawing);hide('#restore',past||!lines[id]||!connected);
  hide('#relearn',!live||kind!=='auto'||!canFit||!!drawing);
  text('#restore',id===68?'Restore Antapani model':'Restore automatic line');
  hide('#lineinfo',ext||sample||kind==='unknown');
@@ -192,7 +203,7 @@ function render(){
  $('#flowCard').dataset.kind=kind;
  text('#arrow',kind==='two'?'⇄':kind==='one'?(a?'A':'B'):'···');
  text('#flowText',kind==='two'?'Two-way traffic observed':kind==='one'?'One-way traffic observed · '+(a?'A':'B'):'Direction uncertain');
- text('#flowNote',(sample?'Reviewed clip':volume.held?'Screened '+volume.age+' ago':connected?'Last 45 seconds':volume.saved?'Saved sample':'Current session')+' · '+(kind==='unknown'?'Waiting for stronger evidence':a+' in A and '+b+' in B')+'. Road rules may differ.'+(server&&r.gaps?' '+r.gaps+' skipped segments.':''));
+ text('#flowNote',(sample?'Reviewed clip':volume.held?'Screened '+volume.age+' ago':connected?(past?'History · 24 h':'Last 45 seconds'):volume.saved?'Saved sample':'Current session')+' · '+(kind==='unknown'?'Waiting for stronger evidence':a+' in A and '+b+' in B')+'. Road rules may differ.'+(server&&r.gaps?' '+r.gaps+' skipped segments.':''));
  text('#total',t);text('#duration',sample?'60 s sample':r.seconds+' s analyzed');
  text('#dirA','A · '+dirs[0]+'  '+a);text('#dirB','B · '+dirs[1]+'  '+b);
  $('#split').style.background=t?'linear-gradient(to right,var(--y) '+100*a/t+'%,#eee '+100*a/t+'%)':'#333';
@@ -206,16 +217,17 @@ function render(){
  const shown=cams.map((_,i)=>i).filter(i=>mapped(i)&&inRegion(i)&&inFlow(i));
  const measured=shown.filter(i=>trafficAt(i).usable).length;
  text('#coverage',measured+' measured');
- text('#samplePeriod',paused?'Paused':connected?'Last 45 seconds':showSaved?'Saved · 18 Dec 2026':'Disconnected');
+ text('#samplePeriod',paused?'Paused':connected?(past?'History · 24 h':'Last 45 seconds'):showSaved?'Saved · 18 Dec 2026':'Disconnected');
  if(server)text('#coverage',Object.values(states).filter(r=>r.status==='tracking').length+' receiving');
  updateFlow();showRoads();
- text('#engine',paused?'Paused':server?(connected?'Server connected':'Reconnecting…'):connected?'Python connected':'Connect Python');$('#engine').classList.toggle('good',connected&&!paused)
+ text('#engine',paused?'Paused':server?(connected?'Server connected':'Reconnecting…'):connected?(overview?.vps?'VPS connected':'Python connected'):'Connect Python');$('#engine').classList.toggle('good',connected&&!paused)
 }
 async function call(path,body){
  const r=await fetch(api+path,{signal:AbortSignal.timeout(4500),...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
  if(!r.ok)throw Error('Service returned '+r.status);return r
 }
 function lost(){
+ past=false;
  connected=false;paused=false;overview=null;states={};lines={};auto=null;latest='';lastId=-1;drawing=null;render();refreshMap();
  text('#feedback',server?'Waiting for the monitoring service.':'Could not reach Python. Run the updated launcher and open the local dashboard.');
 }
@@ -226,9 +238,16 @@ let latest='';
 async function status(first=false){
  if(connecting||!connected&&!first)return;connecting=true;
  try{
- const s=await (await call('/status')).json();
+ const history=past;
+ const s=await (await call(history?'/status?history=1':'/status')).json();
+ if(history!==past){setTimeout(()=>status(true),0);return}
  if(showSaved)return;
  if(!s.states||s.version!==2)throw Error();
+ if(s.coverage?.vps&&!overview?.vps){
+ const h=modal.querySelector('h3:nth-of-type(5)');
+ if(h){h.textContent='VPS monitoring';h.nextElementSibling.textContent='One worker samples direct feeds in turn. Selecting a camera requests an upcoming turn. The preview is available during that visit. Results expire after 45 seconds. Latest samples shows successful measurements from different times in the past day.';h.nextElementSibling.nextElementSibling.textContent='History CSV covers approximately seven days of completed samples. Counts exclude the time between visits.'}
+ modal.querySelectorAll('a[href^="http://127."]').forEach(e=>e.remove());
+ }
  if(server)text('#summary','Server · '+s.workers+' of '+s.expected+' workers reporting. '+s.receiving+' feeds receiving video, '+s.counting+' with counts and '+s.gaps+' skipped segments reported.');
  receivedAt=Date.now();overview=s.coverage||null;paused=!!s.paused;offset=overview?.now?overview.now-Date.now()/1000:0;
  connected=true;playbackSecond=-1;if(!local)localStorage.setItem('atlas-engine','connected');auto=s.auto||null;canFit=!!s.relearn;verified=!!s.verifier;states=s.states;lines=s.lines;rotate=s.rotate;
@@ -246,6 +265,9 @@ async function frame(){
  if(i===id){if(frameURL)URL.revokeObjectURL(frameURL);frameURL=URL.createObjectURL(blob);$('#feed').src=frameURL;if(lastId!==i){lastId=i;render()}}
  }catch{}finally{busy=false}
 }
+$('#archive').onclick=()=>{
+ past=!past;if(!past&&connected&&!cams[id].external)control({});states={};latest='';lastId=-1;drawing=null;dropdown(false);refreshMap();render();status(true)
+};
 $('#pauseMonitoring').onclick=async()=>{const target=cams[id].external?cams.findIndex(c=>!c.external):id;await control({id:target,paused:!paused});await status()};
 $('#browseSaved').onclick=()=>{showSaved=!showSaved;latest='';if(showSaved){id=68;center(id)}else{retryAt=0;status(true)}render();refreshMap()};
 $('#retry').onclick=()=>{showSaved=false;retryAt=0;status(true)};$('#help').onclick=$('#engine').onclick=$('#live').onclick=()=>{hide('#retry',connected||server);modal.showModal()};$('#close').onclick=()=>modal.close();
@@ -287,7 +309,7 @@ async function start(){
  modal.querySelectorAll('a[href^="http://127."]').forEach(e=>e.remove());
 }
 await status(true);
- const poll=()=>{if(!showSaved&&Date.now()>=retryAt)status(!connected)};
+ const poll=()=>{if(!showSaved&&(!past||!connected||Date.now()-receivedAt>=16000)&&Date.now()>=retryAt)status(!connected)};
  setInterval(poll,server?3000:1600);setInterval(frame,server?1000:200);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(connected&&Date.now()-receivedAt>45000)lost();poll()}})
 }
