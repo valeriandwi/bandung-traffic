@@ -67,7 +67,7 @@ class AllFeeds(unittest.TestCase):
             for n in range(200):
                 await asyncio.sleep(.01)
                 if len(seen)==505:break
-            self.assertEqual(len(pool.jobs),506)
+            self.assertEqual(len(pool.jobs),4)
             self.assertEqual(seen,set(t.direct_ids)-{68})
             self.assertEqual(max(peak),4)
             self.assertFalse(held)
@@ -76,6 +76,67 @@ class AllFeeds(unittest.TestCase):
             await asyncio.gather(top,return_exceptions=True)
         try:asyncio.run(scenario())
         finally:pool.workers.shutdown()
+    def test_ring_visits_every_feed_once_per_pass(self):
+        visits=[];lock=threading.Lock();offline={3,17,250}
+        def frames(i,mode,model,wanted):
+            with lock:visits.append(i)
+            if i in offline:raise ValueError('Offline test stream')
+            yield .001
+        env={**vars(t),'selected':68,'rotating':True,'active':lambda:True,'segments':frames,'state':{},'assignments':{}}
+        pool=live.CameraPool(env,4)
+        healthy=set(t.direct_ids)-{68}-offline
+        async def scenario():
+            top=asyncio.create_task(pool.run())
+            for n in range(600):
+                await asyncio.sleep(.01)
+                if pool.rotation.passes>=3:break
+            pool.stop.set()
+            top.cancel()
+            await asyncio.gather(top,return_exceptions=True)
+        try:asyncio.run(scenario())
+        finally:pool.workers.shutdown()
+        self.assertGreaterEqual(pool.rotation.passes,3)
+        n=len(healthy)
+        first,second=visits[:n+3],visits[n+3:]
+        self.assertEqual(set(first)-offline,healthy)
+        self.assertEqual(len([i for i in first if i not in offline]),n)
+        self.assertEqual(sorted(i for i in first if i in offline),sorted(offline))
+        self.assertTrue(healthy<=set(second[:n+3]))
+        self.assertFalse(set(visits)&{68})
+    def test_offline_feeds_rest_by_passes(self):
+        clock=[0.]
+        r=live.Rotation(range(6),clock=lambda:clock[0])
+        down={2}
+        log={i:[] for i in range(6)}
+        for _ in range(40):
+            start=r.passes
+            while r.passes==start:
+                i=r.take(lambda i:True)
+                if i is None:break
+                log[i].append(r.passes)
+                clock[0]+=1
+                r.done(i,i not in down)
+            if r.passes==20:down.clear()
+        for i in (0,1,3,4,5):self.assertEqual(log[i],list(range(len(log[i]))))
+        tries=log[2]
+        gaps=[b-a for a,b in zip(tries,tries[1:])]
+        self.assertEqual(gaps[:4],[1,2,4,8])
+        self.assertTrue(all(g<=live.Rotation.PROBE for g in gaps))
+        self.assertEqual(tries[-3:],[37,38,39])
+        info=r.report()
+        self.assertEqual((info['ring'],info['resting'],info['unvisited']),(6,0,0))
+        self.assertEqual(info['lastPassSeconds'],6)
+    def test_rotation_waits_for_busy_and_delayed_feeds(self):
+        clock=[0.]
+        r=live.Rotation([0,1,2],clock=lambda:clock[0])
+        self.assertEqual(r.take(lambda i:i!=0),1)
+        self.assertEqual(r.take(lambda i:True),2)
+        self.assertEqual((r.take(lambda i:True),r.passes),(0,1))
+        self.assertIsNone(r.take(lambda i:True))
+        r.done(0,True,5)
+        self.assertIsNone(r.take(lambda i:True))
+        clock[0]=6
+        self.assertEqual(r.take(lambda i:True),0)
     def test_error_isolation(self):
         def fail(*args):raise ValueError('Offline test stream')
         env={**vars(t),'selected':68,'rotating':True,'active':lambda:True,'segments':fail,'state':{},'assignments':{}}
