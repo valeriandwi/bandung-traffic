@@ -20,7 +20,9 @@ class AllFeeds(unittest.TestCase):
         out=live.clean(data,150)
         self.assertTrue('road' not in out[0] and 1 not in out and 'counts' not in out[5])
         self.assertEqual(out[4]['status'],'delayed')
-        self.assertEqual(live.clean(data,200)[3]['status'],'queued')
+        held=live.clean(data,200)[3]
+        self.assertEqual((held['status'],held['age'],held['counts']),('held',88,[2]*8))
+        self.assertEqual(live.clean(data,112+live.HOLD+1)[3]['status'],'queued')
         info=live.coverage(out,506,4)
         self.assertEqual((info['counting'],info['freshCounts'],info['learning'],info['offline']),(1,2,1,1))
         self.assertEqual(live.coverage(live.clean(data,200),506,4)['freshCounts'],0)
@@ -62,6 +64,7 @@ class AllFeeds(unittest.TestCase):
             yield 3
         env={**vars(t),'selected':68,'rotating':True,'active':lambda:True,'segments':frames,'state':{},'assignments':{}}
         pool=live.CameraPool(env,4)
+        pool.turn_seconds=0
         async def scenario():
             top=asyncio.create_task(pool.run())
             for n in range(200):
@@ -84,6 +87,7 @@ class AllFeeds(unittest.TestCase):
             yield .001
         env={**vars(t),'selected':68,'rotating':True,'active':lambda:True,'segments':frames,'state':{},'assignments':{}}
         pool=live.CameraPool(env,4)
+        pool.turn_seconds=0
         healthy=set(t.direct_ids)-{68}-offline
         async def scenario():
             top=asyncio.create_task(pool.run())
@@ -137,6 +141,53 @@ class AllFeeds(unittest.TestCase):
         self.assertIsNone(r.take(lambda i:True))
         clock[0]=6
         self.assertEqual(r.take(lambda i:True),0)
+    def test_held_reading_until_next_turn(self):
+        data={
+            0:dict(status='recent',sourceTime=100,windowSeconds=14,windowCounts=[3]*8,road={'observed':100}),
+            1:dict(status='recent',sourceTime=100,windowSeconds=14,windowCounts=None,profile='learning'),
+            2:dict(status='unavailable',message='HTTP 404')}
+        out=live.clean(data,700)
+        self.assertEqual(out[0],dict(status='held',sourceTime=100,age=600,seconds=14,counts=[3]*8))
+        self.assertEqual(out[1]['status'],'queued')
+        self.assertEqual(out[2]['status'],'unavailable')
+        info=live.coverage(out,506,4)
+        self.assertEqual((info['held'],info['freshCounts'],info['offline']),(1,0,1))
+        # A new turn leaves the held reading in place until its own video arrives.
+        env={**vars(t),'selected':68,'rotating':True,'active':lambda:True,'segments':None,'state':{0:dict(data[0],sourceTime=time.time()-600)},'assignments':{}}
+        seen=[]
+        def frames(i,mode,model,wanted):
+            seen.append(env['state'][i]['status'])
+            yield .001
+        env['segments']=frames
+        pool=live.CameraPool(env,1)
+        pool.step(0,None)
+        self.assertEqual(seen,['recent'])
+        pool.workers.shutdown()
+    def test_turn_gathers_enough_video_for_a_rate(self):
+        segments=[]
+        env={**vars(t),'selected':68,'rotating':True,'active':lambda:True,'state':{},'assignments':{}}
+        def frames(i,mode,model,wanted):
+            seconds=0
+            while True:
+                seconds+=4
+                segments.append(i)
+                env['state'][i]=dict(status='sampling',sourceTime=time.time(),windowSeconds=seconds,windowCounts=[1]*8)
+                yield .001
+        env['segments']=frames
+        pool=live.CameraPool(env,1)
+        pool.rotation=live.Rotation([5,6])
+        async def scenario():
+            top=asyncio.create_task(pool.run())
+            for n in range(200):
+                await asyncio.sleep(.01)
+                if pool.rotation.passes>=1 and len(segments)>=6:break
+            pool.stop.set()
+            top.cancel()
+            await asyncio.gather(top,return_exceptions=True)
+        try:asyncio.run(scenario())
+        finally:pool.workers.shutdown()
+        self.assertEqual(segments[:6],[5,5,5,6,6,6])
+        self.assertEqual(env['state'][5]['status'],'recent')
     def test_error_isolation(self):
         def fail(*args):raise ValueError('Offline test stream')
         env={**vars(t),'selected':68,'rotating':True,'active':lambda:True,'segments':fail,'state':{},'assignments':{}}

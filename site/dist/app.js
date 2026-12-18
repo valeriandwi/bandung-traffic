@@ -32,12 +32,19 @@ function flow(counts,seconds){
 let archive={};
 const reviewed={counts:[67,18,7,0,49,13,4,1],seconds:60,stamp:'2026-12-18T09:17:15+07:00',archived:true,status:'sampled'};
 function currentTime(){return Date.now()/1000+offset}
+const HOLD=3600;
+const ago=s=>s<90?Math.round(s)+' s':s<5400?Math.round(s/60)+' min':Math.round(s/3600)+' h';
 function reading(i){
  if(showSaved&&!server&&!connected)return i===68?reviewed:(archive[i]||{});
  const r=states[i]||{};
  if(!connected||paused)return {};
  if(r.status==='sampled'&&!r.sourceTime)return {};
- if(r.sourceTime&&currentTime()-r.sourceTime>45)return {status:'delayed',message:'No recent measurement'};
+ const age=r.sourceTime?currentTime()-r.sourceTime:0;
+ // Between rotation turns a camera keeps its last reading, marked held, until its next turn replaces it.
+ if(r.sourceTime&&age>45){
+  if(r.counts&&age<=HOLD&&['recent','held'].includes(r.status))return {...r,status:'held',age};
+  return {status:'delayed',message:'No recent measurement'}
+ }
  return r
 }
 const countingNow=i=>['tracking','sampling'].includes(reading(i).status)&&!!reading(i).counts;
@@ -48,6 +55,7 @@ function networkPanel(){
  hide('#networkStats',!live);
  hide('#pauseMonitoring',!connected||server||!info);
  hide('#offlineKey',!connected||paused);
+ hide('#heldKey',!connected||paused||server);
  hide('#browseSaved',server||connected);
  text('#browseSaved',showSaved?'Connect live':'Saved samples');
  text('#pauseMonitoring',paused?'Resume':'Pause');
@@ -55,11 +63,11 @@ function networkPanel(){
  if(live){
   text('#counting',info.counting);text('#recent',info.freshCounts);text('#pending',info.queued);
   const cap=info.scope==='focus'?'Preview only':info.capacity+' parallel slots';
-  text('#capacity',cap+' · '+info.learning+' learning · '+info.offline+' offline · '+info.delayed+' delayed. Counts expire after 45 s.');
+  text('#capacity',cap+' · '+info.learning+' learning · '+info.offline+' offline · '+(info.held||0)+' held · '+info.delayed+' delayed. Live counts last 45 s. Between turns the map keeps each camera\'s last reading, faded, for up to an hour.');
  }else text('#capacity',paused?'Capture and counting are paused.':connected?'Reading camera status…':showSaved?'Recorded on 18 Dec 2026. Live monitoring is disconnected.':server?'Reconnecting to the server.':'Start the local Python service. The map will reconnect automatically.')
 }
 function trafficAt(i){
- const r=reading(i),usable=!!r.counts&&r.status!=='unavailable',saved=!!r.archived||r.status==='sampled';
+ const r=reading(i),usable=!!r.counts&&r.status!=='unavailable',saved=!!r.archived||r.status==='sampled',held=r.status==='held',age=held?ago(r.age):'';
  const direction=usable?flow(r.counts,r.seconds):'unknown';
  const label=direction==='two'?'Two-way':direction==='one'?'One-way':'Uncertain';
  const total=usable?sum(r.counts):0;
@@ -68,8 +76,8 @@ function trafficAt(i){
  const color=['#959da6','#58e1af','#ffb547','#ff7069'][tier];
  const desc=rate===null?'No rate':!total?'No crossings':['','Low volume','Moderate','High volume'][tier];
  const time=r.stamp?r.stamp.slice(0,10)+' '+r.stamp.slice(11,16)+' WIB':'';
- const note=(rate===null?'No rate':rate+' crossings/min')+' · '+label+' · '+(saved?'Saved ':'')+time;
- return {rate,color,tier,desc,direction,label,saved,note,usable}
+ const note=(rate===null?'No rate':rate+' crossings/min')+' · '+label+' · '+(held?'Screened '+age+' ago':(saved?'Saved ':'')+time);
+ return {rate,color,tier,desc,direction,label,saved,held,age,note,usable}
 }
 function observed(i){return trafficAt(i).direction}
 const inFlow=i=>flowFilter==='all'||observed(i)===flowFilter;
@@ -93,7 +101,7 @@ function list(){
  text('#found',ids.length+' cameras');const box=$('#list');box.replaceChildren();
  for(let i of ids){
  const b=document.createElement('button');b.textContent=(saved.has(i)?'★ ':'')+title(i);
- const s=document.createElement('span');s.textContent=(roadMode&&condition(i)?condition(i).text+' · ':'')+cams[i].region+' · '+lineLabel(i)+(observed(i)==='two'?' · Two-way':observed(i)==='one'?' · One-way':'')+(trafficAt(i).rate!==null?' · '+trafficAt(i).rate+'/min':'')+(trafficAt(i).saved?' · Saved':states[i]?.status?' · '+states[i].status:'')+(mapped(i)?'':' · no coordinates');b.append(s);b.onclick=()=>choose(i);box.append(b)
+ const s=document.createElement('span');s.textContent=(roadMode&&condition(i)?condition(i).text+' · ':'')+cams[i].region+' · '+lineLabel(i)+(observed(i)==='two'?' · Two-way':observed(i)==='one'?' · One-way':'')+(trafficAt(i).rate!==null?' · '+trafficAt(i).rate+'/min':'')+(trafficAt(i).saved?' · Saved':trafficAt(i).held?' · '+trafficAt(i).age+' ago':states[i]?.status?' · '+states[i].status:'')+(mapped(i)?'':' · no coordinates');b.append(s);b.onclick=()=>choose(i);box.append(b)
  }
  if(!ids.length)box.textContent='No cameras match this filter.';
 }
@@ -171,7 +179,7 @@ function render(){
  $('#flowCard').dataset.kind=kind;
  text('#arrow',kind==='two'?'⇄':kind==='one'?(a?'A':'B'):'···');
  text('#flowText',kind==='two'?'Two-way traffic observed':kind==='one'?'One-way traffic observed · '+(a?'A':'B'):'Direction uncertain');
- text('#flowNote',(sample?'Reviewed clip':connected?'Last 45 seconds':volume.saved?'Saved sample':'Current session')+' · '+(kind==='unknown'?'Waiting for stronger evidence':a+' in A and '+b+' in B')+'. Road rules may differ.'+(server&&r.gaps?' '+r.gaps+' skipped segments.':''));
+ text('#flowNote',(sample?'Reviewed clip':volume.held?'Screened '+volume.age+' ago':connected?'Last 45 seconds':volume.saved?'Saved sample':'Current session')+' · '+(kind==='unknown'?'Waiting for stronger evidence':a+' in A and '+b+' in B')+'. Road rules may differ.'+(server&&r.gaps?' '+r.gaps+' skipped segments.':''));
  text('#total',t);text('#duration',sample?'60 s sample':r.seconds+' s analyzed');
  text('#dirA','A · '+dirs[0]+'  '+a);text('#dirB','B · '+dirs[1]+'  '+b);
  $('#split').style.background=t?'linear-gradient(to right,var(--y) '+100*a/t+'%,#eee '+100*a/t+'%)':'#333';
