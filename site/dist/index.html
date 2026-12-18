@@ -16,7 +16,7 @@
 </div>
 <div class="nav"><button id="city">City view</button><button id="locate" title="Center on camera" aria-label="Center on camera"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg></button><button id="tilt" class="on">3D</button><button id="plus" aria-label="Zoom in">+</button><button id="minus" aria-label="Zoom out">−</button><button id="openPanel" hidden title="Open camera panel">Panel</button></div>
 <section class="key" aria-label="CCTV traffic layers">
-<div class="keyTitle"><div class="modeSwitch" role="group" aria-label="Traffic layer"><button data-layer="roads" class="on" aria-pressed="true">Congestion</button><button data-layer="volume" aria-pressed="false">Volume</button></div><button id="vehicleToggle" aria-pressed="true">Vehicles on</button><button id="tagToggle" aria-pressed="true">Labels on</button></div>
+<div class="keyTitle"><div class="modeSwitch" role="group" aria-label="Traffic layer"><button data-layer="roads" class="on" aria-pressed="true">Congestion</button><button data-layer="volume" aria-pressed="false">Volume</button></div><button id="vehicleToggle" aria-pressed="true">Vehicles on</button><span id="vehicleCount" aria-live="off"></span><button id="tagToggle" aria-pressed="true">Labels on</button></div>
 <div id="roadLegend" class="swatches"><span><i></i>Moving</span><span><i></i>Slow</span><span><i></i>Heavy</span><span><i></i>Stopped</span></div>
 <div class="swatches" id="countLegend" hidden aria-label="Crossings per minute"><span><i></i>1–19</span><span><i></i>20–49</span><span><i></i>50+</span><span><i></i>N/A</span></div>
 <div class="offlineKey" id="volumeKey" hidden><i></i>Dashed · volume in vehicles/min</div>
