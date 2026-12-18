@@ -18,12 +18,13 @@ HOLD=3600
 def direct(cams):
     return [i for i,c in enumerate(cams) if not c.get('external')]
 
-# Each slot follows one feed in real time. Measured on 720p 25 fps H.264 with detection on every
-# third sampled frame: about 0.2 of a core and 80 MB per feed. Half the cores are left for the rest
-# of the computer, and MAX_SLOTS bounds how many feeds download at once.
-SLOT_CPU=.2
+# Each slot follows one feed in real time. Measured with slot_bench.py on 720p 25 fps H.264 with
+# detection on every third sampled frame: 0.11 to 0.14 of a core and 45 to 75 MB per feed. The
+# budget keeps some headroom. Half the cores are left for the rest of the computer, and MAX_SLOTS
+# bounds how many feeds download at once.
+SLOT_CPU=.15
 CPU_SHARE=.5
-SLOT_MEMORY=120*1024**2
+SLOT_MEMORY=90*1024**2
 MAX_SLOTS=16
 
 def capacity(count,workers=None,cores=None,available=None):
@@ -305,6 +306,9 @@ class CameraPool:
         if self.model is None:self.model=self.env['Detector'](threads=1)
         asyncio.run(self.run())
 
+# A background slot runs the detector at most once every this many analysed frames.
+BACKGROUND_STRIDE=3
+
 class Interframe:
     """Follow detected boxes over a few real frames using forward/backward optical flow."""
     def __init__(self):
@@ -371,7 +375,7 @@ class Interframe:
             self.empty_reference=None if self.hits or focused else small
             self.since_detection=0
             self.cost=.6*self.cost+.4*(time.monotonic()-start)
-            self.stride=max(2 if focused else 3,min(5,math.ceil(self.cost*rate*1.5)))
+            self.stride=max(2 if focused else BACKGROUND_STRIDE,min(5,math.ceil(self.cost*rate*1.5)))
             self.remaining=self.stride-1
         else:
             previous=self.hits

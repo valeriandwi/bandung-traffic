@@ -38,6 +38,28 @@ def resolve(cam,fetch):
     cache[key]=(time.monotonic()+300,url)
     return url
 
+# With SMALL_STREAMS, a master playlist's smallest variant that still fills the detector input is used.
+SMALL_STREAMS=False
+MIN_WIDTH,MIN_HEIGHT=512,288
+
+def variant(raw):
+    """Return the variant URI to follow in a master playlist."""
+    rows,info=[],None
+    for line in raw.splitlines():
+        line=line.strip()
+        if line.startswith('#EXT-X-STREAM-INF:'):info=line
+        elif line and not line.startswith('#'):
+            size=re.search(r'RESOLUTION=(\d+)x(\d+)',info or '')
+            rate=re.search(r'(?<!AVERAGE-)BANDWIDTH=(\d+)',info or '')
+            rows.append((line,(int(size[1]),int(size[2])) if size else None,int(rate[1]) if rate else 0))
+            info=None
+    if not rows:return None
+    sized=[r for r in rows if r[1]]
+    if not SMALL_STREAMS or len(sized)!=len(rows):return rows[-1][0]
+    fit=[r for r in sized if r[1][0]>=MIN_WIDTH and r[1][1]>=MIN_HEIGHT]
+    if not fit:return max(sized,key=lambda r:(r[1][0]*r[1][1],r[2]))[0]
+    return min(fit,key=lambda r:(r[1][0]*r[1][1],-r[2]))[0]
+
 def latest(cam,fetch):
     url=resolve(cam,fetch)
     root=urlsplit(url).netloc
@@ -45,9 +67,10 @@ def latest(cam,fetch):
         raw=fetch(url,100000).decode('utf8')
         lines=[v.strip() for v in raw.splitlines() if v.strip() and not v.startswith('#')]
         if not raw.startswith('#EXTM3U') or not lines:raise ValueError('Playlist unavailable')
-        target=urljoin(url,lines[-1])
+        master='#EXT-X-STREAM-INF:' in raw and not level
+        target=urljoin(url,variant(raw) if master else lines[-1])
         if not permitted(target) or urlsplit(target).netloc!=root:raise ValueError('Unsupported media origin')
-        if '#EXT-X-STREAM-INF:' in raw and not level:
+        if master:
             url=target
             cache[cam['id']]=(time.monotonic()+60,url)
             continue
