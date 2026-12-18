@@ -444,7 +444,7 @@ class Handler(BaseHTTPRequestHandler):
                 for i in direct_ids if scope=='all' else ([selected] if n else []):
                     rows.setdefault(i,dict(status='queued',mode='parallel'))
                 report=live.coverage(rows,len(direct_ids),min(n,slots+sum(v.get('mode')=='fleet' for v in rows.values())),scope,n)
-                report.update(continuous=continuous,tasks=len(pool.jobs) if pool else 0,limit=slots)
+                report.update(continuous=continuous,tasks=len(pool.jobs) if pool else 0,limit=slots,rotation=pool.rotation.report() if pool else None)
                 out=json.dumps(dict(selected=selected,rotate=rotating,paused=paused,states=rows,lines=custom,
                     auto={k:[v["support"],v.get("repeat",0)] for k,v in automatic.items()},
                     coverage=report,verifier=verifier is not None,relearn=True,version=2,directory=len(CAM))).encode()

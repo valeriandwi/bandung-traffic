@@ -1,4 +1,4 @@
-"""Persistent, independently scheduled camera channels and live-only coverage stats."""
+"""Ring-scheduled background camera slots and live-only coverage stats."""
 from collections import deque
 import asyncio
 import concurrent.futures
@@ -89,9 +89,70 @@ def coverage(states,eligible,capacity,scope='all',enabled=None):
         freshCounts=sum(r.get('counts') is not None for r in rows),
         freshRoads=sum(bool(r.get('road')) for r in rows),ttl=FRESH,now=time.time())
 
+class Rotation:
+    """Ring schedule for the background slots. One pass visits every eligible camera once.
+
+    The ring order is fixed at startup and a cursor walks it. Each free slot takes the next
+    camera that is ready, so a reachable feed waits at most one pass for its next segment,
+    however many feeds there are. A feed that fails sits out 0, 1, 3 and then at most
+    PROBE-1 passes, so it is probed at least once every PROBE passes and comes back on
+    its own, without taking slot time from live feeds while it is down.
+    """
+    PROBE=8
+    def __init__(self,order,clock=time.monotonic):
+        self.order=list(order)
+        self.clock=clock
+        self.cursor=0
+        self.passes=0
+        self.started=clock()
+        self.last_pass=None
+        self.busy=set()
+        self.failures={}
+        self.rest={}
+        self.later={}
+        self.seen={}
+    def resting(self,i):
+        return self.rest.get(i,0)>self.passes
+    def wrap(self):
+        now=self.clock()
+        self.last_pass=now-self.started
+        self.started=now
+        self.passes+=1
+        self.cursor=0
+    def take(self,ready):
+        """Next camera in ring order that is free, not resting and ready(i). None if none is."""
+        now=self.clock()
+        for _ in range(len(self.order)):
+            if self.cursor>=len(self.order):self.wrap()
+            i=self.order[self.cursor]
+            self.cursor+=1
+            if i in self.busy or self.resting(i) or self.later.get(i,0)>now or not ready(i):continue
+            self.busy.add(i)
+            self.seen[i]=now
+            return i
+        return None
+    def done(self,i,ok,delay=0):
+        self.busy.discard(i)
+        if ok:
+            self.failures.pop(i,None)
+            self.rest.pop(i,None)
+            self.later[i]=self.clock()+max(0,delay)
+            return
+        n=self.failures[i]=self.failures.get(i,0)+1
+        self.rest[i]=self.passes+min(2**(n-1),self.PROBE)
+        self.later.pop(i,None)
+    def report(self):
+        now=self.clock()
+        waiting=[now-self.seen[i] for i in self.order if i in self.seen and not self.resting(i)]
+        return dict(passes=self.passes,lastPassSeconds=None if self.last_pass is None else round(self.last_pass,1),
+            passSeconds=round(now-self.started,1),position=self.cursor,ring=len(self.order),
+            resting=sum(self.resting(i) for i in self.order),unvisited=sum(i not in self.seen for i in self.order),
+            longestWait=round(max(waiting),1) if waiting else None,probeEvery=self.PROBE)
+
 class CameraPool:
-    """One coroutine per feed. Decode permits are fair, held only for one segment.
-    A sufficiently provisioned pool leaves all reachable cameras running in parallel.
+    """Background slots that work through every direct feed in ring order.
+    Each turn analyzes one segment. A sufficiently provisioned pool keeps every reachable
+    feed running back to back with its tracker intact.
     """
     def __init__(self,env,slots):
         self.env=env
@@ -101,6 +162,9 @@ class CameraPool:
         self.storage=threading.local()
         self.model=None
         self.jobs={}
+        self.contexts={}
+        self.ended={}
+        self.rotation=Rotation(self.order())
         self.stop=threading.Event()
     def __call__(self,frame):
         if not hasattr(self.storage,'detector'):
@@ -110,9 +174,18 @@ class CameraPool:
     @property
     def raw(self):
         return self.storage.detector.raw
+    def order(self):
+        order=self.ids.copy()
+        # Calibrated views first, spread across the map, and the survey's offline feeds last.
+        random.Random(6807).shuffle(order)
+        order.sort(key=lambda i:(i not in self.env['automatic'] and i not in self.env['custom'] and i!=68,
+                                 self.env['baseline'].get(str(i),{}).get('status')=='unavailable'))
+        return order
     def enabled(self,i):
         e=self.env
         return not self.stop.is_set() and e['active']() and e['rotating'] and i!=e['selected']
+    def ready(self,i):
+        return self.enabled(i) and i not in self.env['assignments']
     def step(self,i,context):
         e=self.env
         if not self.enabled(i):return 0,None
@@ -141,34 +214,34 @@ class CameraPool:
                 if row.get('status')=='sampling':row['status']='recent'
                 elif row.get('status')=='loading':row['status']='queued'
 
-    async def channel(self,i):
-        errors=0
-        ctx=None
+    def context(self,i):
+        """A tracker survives only between back-to-back turns. Older ones would reset anyway."""
+        ctx=self.contexts.pop(i,None)
+        if ctx is not None and time.monotonic()-self.ended.get(i,0)>FRESH:
+            ctx.close()
+            ctx=None
+        return ctx
+    async def slot(self):
         loop=asyncio.get_running_loop()
         while not self.stop.is_set():
-            if not self.enabled(i):
-                ctx=None
-                await asyncio.sleep(.75)
+            i=self.rotation.take(self.ready)
+            if i is None:
+                await asyncio.sleep(.25)
                 continue
-            async with self.permits:
-                if not self.enabled(i):continue
-                try:
-                    delay,ctx=await loop.run_in_executor(self.workers,self.step,i,ctx)
-                    errors=0
-                except Exception:
-                    ctx=None
-                    errors=min(5,errors+1)
-                    delay=min(300,10*2**errors)+random.uniform(0,6)
-            await asyncio.sleep(max(.01,delay))
+            ok,delay=False,0
+            try:
+                delay,ctx=await loop.run_in_executor(self.workers,self.step,i,self.context(i))
+                ok=True
+                if ctx is not None:self.contexts[i]=ctx
+            except Exception:
+                pass
+            finally:
+                self.ended[i]=time.monotonic()
+                self.rotation.done(i,ok,delay)
+            await asyncio.sleep(.01)
 
     async def run(self):
-        self.permits=asyncio.Semaphore(self.slots)
-        order=self.ids.copy()
-        # Start with calibrated views distributed across the map.
-        random.Random(6807).shuffle(order)
-        order.sort(key=lambda i:(i not in self.env['automatic'] and i not in self.env['custom'] and i!=68,
-                                 self.env['baseline'].get(str(i),{}).get('status')=='unavailable'))
-        self.jobs={i:asyncio.create_task(self.channel(i),name=f'camera-{i}') for i in order}
+        self.jobs={n:asyncio.create_task(self.slot(),name=f'slot-{n}') for n in range(self.slots)}
         await asyncio.gather(*self.jobs.values())
     def start(self):
         self.model=self.env['Detector'](threads=1)
