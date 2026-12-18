@@ -6,13 +6,12 @@
 </head><body>
 <header><div class="brand"><svg width="35" height="35" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="4"><path d="M2 29 15 6h6L8 29zm13 0L25 12l9 17H22l4-7"/></svg>Bandung<span>Traffic Atlas</span></div>
 <div class="group"><time id="clock"></time><button id="engine" class="connect">Connect Python</button><button id="help" aria-label="About this dashboard" class="circle">?</button></div></header>
-<main><div id="map" aria-label="Bandung CCTV map"></div><div id="mapTags" role="group" aria-label="Traffic volume and observed direction"></div><div id="notice" hidden></div>
+<main><div id="map" aria-label="Bandung CCTV map"></div><div id="mapTags" role="group" aria-label="Traffic volume and congestion"></div><div id="notice" hidden></div>
 <div id="explore">
 <div class="search"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="query" type="search" placeholder="Search cameras" aria-label="Search all cameras"><button id="listToggle" title="Browse all cameras">523</button></div>
 <div class="regions"><label for="region">Source</label><select id="region" aria-label="Filter by source">
 <option value="">Bandung Raya · 523</option><option value="Kota Bandung">Pelindung · 436</option><option value="Kabupaten Bandung">Kab. Bandung · 12</option><option value="Bandung Barat">Bandung Barat · 58</option><option value="Kota Cimahi">Cimahi · 17</option>
 </select></div>
-<div class="flowfilter" role="group" aria-label="Observed traffic direction"><button class="on" data-flow="all">All traffic</button><button data-flow="one">One-way</button><button data-flow="two">Two-way</button></div>
 <div class="dropdown" hidden><div class="row"><strong id="found"></strong><button id="done">Close</button></div><div id="filters"><button data-f="all" class="on">All</button><button data-f="saved">Saved</button><button data-f="auto">Auto lines</button><button data-f="learning">Learning</button><button data-f="measured">Measured</button><button data-f="counting">Counting now</button><button data-f="queued">On queue</button><button data-f="failed">Failed</button></div><div id="list"></div><small>500 mapped · 23 directory only</small></div>
 </div>
 <div class="nav"><button id="city">City view</button><button id="locate" title="Center on camera" aria-label="Center on camera"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg></button><button id="tilt" class="on">3D</button><button id="plus" aria-label="Zoom in">+</button><button id="minus" aria-label="Zoom out">−</button><button id="openPanel" hidden title="Open camera panel">Panel</button></div>
@@ -21,7 +20,7 @@
 <div id="roadLegend" class="swatches"><span><i></i>Moving</span><span><i></i>Slow</span><span><i></i>Heavy</span><span><i></i>Stopped</span></div>
 <div class="swatches" id="countLegend" hidden aria-label="Crossings per minute"><span><i></i>1–19</span><span><i></i>20–49</span><span><i></i>50+</span><span><i></i>N/A</span></div>
 <div class="offlineKey" id="offlineKey" hidden><img id="offlineGlyph" alt="">Offline camera · retried automatically</div>
-<div class="offlineKey heldKey" id="heldKey" hidden><i></i>Faded · last reading, waiting for its next turn</div>
+<div class="offlineKey heldKey" id="heldKey" hidden><i></i>Faded · last reading from an earlier visit</div>
 <div class="keySource"><span id="samplePeriod"></span><span id="coverage"></span></div>
 </section>
 <aside>
@@ -30,7 +29,7 @@
  <div class="networkTop"><strong id="scope">Connecting</strong><button id="pauseMonitoring" hidden>Pause</button><button id="browseSaved" hidden>Saved samples</button></div>
  <div id="networkStats"><div><button data-directory="measured" title="Cameras with a live or last reading on the map"><b id="recent">—</b>Measured</button></div><div><button data-directory="counting" title="Cameras analyzing video in their turn right now"><b id="counting">—</b>Counting now</button></div><div><button data-directory="queued" title="Cameras waiting for their next turn"><b id="pending">—</b>On queue</button></div></div>
  <p id="capacity"></p>
- <div class="survey" hidden><button id="archive" aria-pressed="false">Latest samples</button><span id="surveyInfo"></span></div>
+ <div class="survey" hidden><span id="surveyInfo"></span></div>
 </section>
 <div class="row"><label id="agency"></label><button id="save" title="Save camera" aria-label="Save camera">☆</button></div>
 <h1 id="name">Fly Over Antapani 01</h1>
@@ -48,13 +47,11 @@
 <div id="lineinfo" hidden></div>
 <button id="relearn" hidden>Recalibrate line</button>
 <button id="restore" hidden>Restore Antapani model</button>
-<div id="drawing" hidden>Tap two endpoints across the road. A follows the yellow arrow.<button id="cancel">Cancel</button></div>
+<div id="drawing" hidden>Tap two endpoints across the road.<button id="cancel">Cancel</button></div>
 <div id="volumeCard" hidden><div class="volNumbers"><strong id="rate"></strong><span>crossings / min</span><b id="level"></b></div><div class="volBar"><i></i><i></i><i></i></div></div>
-<div id="flowCard" hidden><div><span id="arrow" aria-hidden="true"></span><strong id="flowText"></strong></div><span id="flowNote"></span></div>
 <div id="stats">
 <div class="row metric"><div><label>Vehicle crossings</label><div id="total">—</div></div><div id="duration"></div></div>
-<div id="split"></div><div class="row directions"><b id="dirA"></b><b id="dirB"></b></div>
-<table><thead><tr><th>Vehicle type</th><th>A</th><th>B</th><th>Total</th></tr></thead><tbody></tbody></table>
+<table><thead><tr><th>Vehicle type</th><th>Total</th></tr></thead><tbody></tbody></table>
 <p id="caption"></p></div>
 <details id="accuracy" hidden>
 <summary>Antapani model test · 40 seconds</summary>
@@ -70,15 +67,14 @@
 <h3>Bandung Raya sources</h3>
 <p>The <a href="https://isolabandung.or.id/cctv" target="_blank" rel="noopener">Isola directory</a> links to Pelindung, <a href="https://dishub.bandungkab.go.id/cctv/" target="_blank" rel="noopener">Bandung Regency</a>, <a href="https://atcs.bandungbaratkab.go.id/" target="_blank" rel="noopener">West Bandung</a> and <a href="https://smartcity.cimahikota.go.id/cctv" target="_blank" rel="noopener">Cimahi</a>. Its own cameras are in development. Cimahi uses a separate player without local counts. The list includes cameras without reliable coordinates. Availability changes.</p>
 <h3>Motorcycle estimates</h3><p>Fly Over Antapani 01 uses two calibrated lines and a classifier trained on this camera. Green circles mark two-wheeler crossings, including possible bicycles. A custom line switches back to standard tracking. Other cameras use YOLO11n with a local classifier trained on examples labeled by the detector. Two-wheelers include bicycles. Citywide accuracy has yet to be measured.</p>
-<h3>Observed traffic direction</h3><p>Congestion uses movement relative to each detected vehicle’s size and the persistence of queues close to the counting line. Camera coordinates and nearby street names give an approximate match. The color applies only to the camera area. No lane bearing, speed in km/h or travel time is inferred. A traffic light, parked vehicles or a blocked view can affect the estimate.</p><p>The Antapani replay updates its road estimate as the clip plays. Saved road samples have their own timestamps and may differ from the crossing-count clips. With live analysis connected, the layer shows only results processed in the last 45 seconds. The public video stream itself can be delayed.</p><p>Colored markers show the estimated number of vehicles crossing each camera’s counting line per minute. Green means 1–19, amber 20–49 and coral 50 or more. Gray means there is no rate or no recorded crossing. Estimates use at least 12 seconds of video. A low count can indicate a queue or an empty road. The colors measure volume, not speed.</p><p>Choose a marker to see the sample time and A/B breakdown. A small clock marks a saved reading. Map labels appear where space permits. Zoom in for more detail.</p>
-<p>One-way means at least 10 crossings over 30 seconds or more with zero in reverse. Two-way requires three or more crossings each way. Other samples have insufficient evidence. A partial road view or a short observation can miss traffic. These labels describe crossings at the line, not legal road restrictions.</p>
+<h3>Traffic conditions</h3><p>Congestion uses movement relative to each detected vehicle’s size and the persistence of queues close to the counting line. Camera coordinates and nearby street names give an approximate match. The color applies only to the camera area. No lane bearing, speed in km/h or travel time is inferred. A traffic light, parked vehicles or a blocked view can affect the estimate.</p><p>The Antapani replay updates its road estimate as the clip plays. Saved road samples have their own timestamps and may differ from the crossing-count clips. Fresh readings stay sharp for 45 seconds. Faded readings show earlier visits. The public video stream itself can be delayed.</p><p>Colored markers show the estimated number of vehicles crossing each camera’s counting line per minute. Green means 1–19, amber 20–49 and coral 50 or more. Gray means there is no rate or no recorded crossing. Estimates use at least 12 seconds of video. A low count can indicate a queue or an empty road. The colors measure volume, not speed.</p><p>Choose a marker to see the sample time and vehicle totals by type. A small clock marks a saved reading. Map labels appear where space permits. Zoom in for more detail.</p>
 <h3>Automatic counting lines</h3>
 <p id="summary"></p>
 <p>Use <b>Auto lines</b> in the camera list to find fitted views. A repeat means a tracked vehicle crossed the same line in a later clip. Each line targets the main flow of traffic. Side roads and turning lanes may be missed. If a camera moves, choose <b>Recalibrate line</b> to pause counting and fit a fresh line from live traffic.</p>
 <p><b>Learning</b> waits for several vehicles to move consistently. The detector fits a line once there is enough consistent movement. No crossings are recorded while it learns. Manual edits take priority. Use <b>Restore automatic line</b> to clear an edit.</p>
 <h3>Local vehicle detection</h3><p>Run <b>Start Bandung.command</b> in the downloaded package, then use the local dashboard or connect here. Allow local network access if your browser asks. No AI key is required.</p>
 <p>All cameras starts automatically. The local service assigns every direct feed a monitoring task and shares the available processing capacity. Measured counts cameras with a reading on the map, live or held from their last turn. Counting now shows cameras analyzing video in their turn right now. On queue counts cameras waiting for their next turn. A camera learning its line has no count yet. Use Pause to stop processing or Focus only for a single camera. Some locations have no road view. Missing streams, shadows, dense motorcycles and camera movement can affect the estimates.</p>
-<p>The live view is hidden until you choose <b>Show live view</b>. Close the camera panel with ×, and open it again with <b>Panel</b> or by choosing a camera. Use <b>Set line</b> across a lane to define the counting boundary. A follows the yellow arrow and B goes the other way. Edits restart counting. Counts reflect video time processed. Local history records completed segments, including short samples, with processing timestamps in WIB.</p>
+<p>The live view is hidden until you choose <b>Show live view</b>. Close the camera panel with ×, and open it again with <b>Panel</b> or by choosing a camera. Use <b>Set line</b> across a lane to define the counting boundary. Edits restart counting. Counts reflect video time processed. Local history records completed segments, including short samples, with processing timestamps in WIB.</p>
 <p>Saved samples opens the recorded 18 Dec 2026 data. Live mode hides old readings when the engine disconnects. The desktop service continues after closing this tab unless paused. The camera clock can lag behind the current time.</p>
 <button id="retry" class="on">Connect to Python</button> <a href="http://127.0.0.1:8765/" target="_blank" rel="noopener">Local dashboard</a><p id="feedback"></p></dialog>
 <script src="maplibre-gl.js"></script><script src="leaflet.js"></script><script src="leaflet.markercluster.js"></script><script src="atlas.js"></script><script src="app.js"></script>

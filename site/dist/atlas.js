@@ -27,8 +27,11 @@ paint:{'fill-extrusion-color':['interpolate',['linear'],['get','render_height'],
 'fill-extrusion-height':['*',1.45,['coalesce',['get','render_height'],5]],'fill-extrusion-base':['coalesce',['get','render_min_height'],0],
 'fill-extrusion-opacity':['interpolate',['linear'],['zoom'],13.7,0,14.8,.97]}}
 ]};
+function faded(i){
+ return roadMode?(condition(i)?.held??trafficAt(i).held):trafficAt(i).held
+}
 function points(){
- return {type:'FeatureCollection',features:cams.flatMap((c,i)=>mapped(i)&&inRegion(i)&&inFlow(i)?[{type:'Feature',geometry:{type:'Point',coordinates:at(i)},properties:{i,color:color(i),rate:trafficAt(i).rate,direction:observed(i),offline:offline(i),held:trafficAt(i).held}}]:[])};
+ return {type:'FeatureCollection',features:cams.flatMap((c,i)=>mapped(i)&&inRegion(i)?[{type:'Feature',geometry:{type:'Point',coordinates:at(i)},properties:{i,color:color(i),rate:trafficAt(i).rate,offline:offline(i),held:faded(i)}}]:[])};
 }
 function center(i=id){
  if(!mapped(i))return;
@@ -38,9 +41,9 @@ function center(i=id){
 function refreshMap(){
  updateRoads();scheduleTags();
  if(flat){markers.clearLayers();cams.forEach((c,i)=>{
-  if(!mapped(i)||!inRegion(i)||!inFlow(i))return;
+  if(!mapped(i)||!inRegion(i))return;
   const icon=offline(i)?L.divIcon({className:'',html:'<img class="pin offlinePin '+(id===i?'chosen':'')+'" src="'+OFFLINE_ICON+'" width="20" height="20" alt="">',iconSize:[20,20]})
-   :L.divIcon({className:'',html:'<div class="pin '+(id===i?'chosen':'')+'" style="width:16px;height:16px;background:'+color(i)+(trafficAt(i).held?';opacity:.5':'')+'"></div>',iconSize:[16,16]});
+   :L.divIcon({className:'',html:'<div class="pin '+(id===i?'chosen':'')+'" style="width:16px;height:16px;background:'+color(i)+(faded(i)?';opacity:.5;filter:blur(1px)':'')+'"></div>',iconSize:[16,16]});
   markers.addLayer(L.marker(at(i).reverse(),{icon,title:c.cctv_name+' · '+(hoverText(i)||trafficAt(i).note)}).on('click',()=>choose(i)))
  });return}
  if(!ready)return;
@@ -48,7 +51,7 @@ function refreshMap(){
  for(const l of ['selection','focus-ring','focus'])map.setFilter(l,['==','i',id]);
 }
 function city(){
- const coords=cams.flatMap((c,i)=>mapped(i)&&inRegion(i)&&inFlow(i)?[at(i)]:[]);
+ const coords=cams.flatMap((c,i)=>mapped(i)&&inRegion(i)?[at(i)]:[]);
  if(!coords.length)return;
  if(flat)flat.fitBounds(coords.map(x=>x.reverse()),{padding:[25,25],maxZoom:16});
  else{
@@ -82,7 +85,7 @@ function initMap(){
  ready=true;$('#notice').hidden=true;map.on('move',scheduleTags);scheduleTags();
  setupRoads();
  map.addSource('cams',{type:'geojson',data:points()});
- map.addLayer({id:'markers',type:'circle',source:'cams',filter:['!=',['get','offline'],true],paint:{'circle-pitch-alignment':'viewport','circle-color':['get','color'],'circle-stroke-width':2,'circle-stroke-color':'#08090a','circle-opacity':['case',['==',['get','held'],true],.5,1],'circle-stroke-opacity':['case',['==',['get','held'],true],.5,1],'circle-radius':['interpolate',['linear'],['zoom'],10,3,13,5,16,8]}});
+ map.addLayer({id:'markers',type:'circle',source:'cams',filter:['!=',['get','offline'],true],paint:{'circle-pitch-alignment':'viewport','circle-color':['get','color'],'circle-stroke-width':2,'circle-stroke-color':'#08090a','circle-blur':['case',['==',['get','held'],true],.35,0],'circle-opacity':['case',['==',['get','held'],true],.5,1],'circle-stroke-opacity':['case',['==',['get','held'],true],.5,1],'circle-radius':['interpolate',['linear'],['zoom'],10,3,13,5,16,8]}});
  const glyph=new Image(48,48);
  glyph.onload=()=>{if(!map.hasImage('camera-offline'))map.addImage('camera-offline',glyph,{pixelRatio:2})};
  glyph.src=OFFLINE_ICON;
@@ -126,21 +129,21 @@ function paintTags(){
  });
  const items=[];
  for(let i=0;i<cams.length;i++){
-  if(!mapped(i)||!inRegion(i)||!inFlow(i))continue;
+  if(!mapped(i)||!inRegion(i))continue;
   const m=trafficAt(i),road=roadMode&&condition(i);
   if(roadMode){
    m.rate=null;
    m.road=road?road.text:'';
    m.saved=road?road.snapshot:m.saved;
-   m.held=road?road.held:false;
+   m.held=road?road.held:m.held;
    m.color=road?road.color:'#abb3b8';
    if(road)m.note=(road.segment?.name||'Camera')+' · '+road.text+' · '+roadWhen(road);
   }
-  if(i!==id&&!m.road&&m.rate===null&&m.direction==='unknown')continue;
+  if(i!==id&&!m.road&&m.rate===null)continue;
   const pt=flat?flat.latLngToContainerPoint(at(i).reverse()):map.project(at(i));
   if(pt.x<0||pt.x>box.width||pt.y<0||pt.y>box.height)continue;
-  const rank=i===id?1000:m.road?700:(m.direction==='one'?400:m.direction==='two'?300:0)+Math.min(199,m.rate||0);
-  items.push({i,m,x:Math.round(pt.x),y:Math.round(pt.y),rank})
+  const rank=i===id?1000:m.road?700:Math.min(199,m.rate||0);
+  items.push({i,m,x:Math.round(pt.x),y:Math.round(pt.y),rank:rank-(m.held&&i!==id?800:0)})
  }
  items.sort((a,b)=>b.rank-a.rank);
  const old=new Map([...layer.children].map(b=>[Number(b.dataset.i),b]));
@@ -150,7 +153,7 @@ function paintTags(){
   if(drawn>=max)break;
   const selected=i===id;
   const rate=m.road||(m.rate===null?'':m.rate+'/min');
-  const label=m.direction==='unknown'?(selected&&!m.road?(m.usable?'Uncertain':'No data'):''):m.label;
+  const label=selected&&!rate?(roadMode?'No estimate':m.usable?'Sampling':'No data'):'';
   const w=(m.saved?18:0)+(rate?rate.length*8+7:0)+(label?label.length*8+6:0)+18;
   const gap=selected?25:13;
   const options=[[x-w/2,y-32-gap],[x-w/2,y+gap],[x+gap,y-16],[x-w-gap,y-16]];
@@ -204,38 +207,39 @@ function syncRoadReplay(){
 for(const event of ['play','timeupdate','seeked','ended'])$('video').addEventListener(event,syncRoadReplay);
 const roadKey={moving:['Moving','#37de89'],slow:['Slow','#ffb32c'],heavy:['Heavy','#ff4d48'],stopped:['Stopped','#bb1744']};
 function condition(i){
- const snapshot=(past&&connected&&!paused)||(showSaved&&!connected&&!server);
+ const snapshot=showSaved&&!connected&&!server;
  if(!snapshot&&(!connected||paused))return null;
  const playing=isPlayback(i);
- const r=playing?replayMotion[playbackSecond]:snapshot&&!past?roadSamples[i]:reading(i)?.road;
+ const held=lastSample(i);
+ const r=playing?replayMotion[playbackSecond]:snapshot?roadSamples[i]:reading(i)?.road||held?.road;
  if(playing&&r&&roadKey[r.level]){
   return {...r,observed:0,text:roadKey[r.level][0],color:roadKey[r.level][1],snapshot:true,playback:true,segment:roadLinks[i]}
  }
  if(!r||!Object.hasOwn(roadKey,r.level)||!Number.isFinite(r.observed))return null;
  const age=currentTime()-r.observed;
- // Between rotation turns a road keeps its last estimate, faded, for up to an hour.
- if(!snapshot&&(age>(overview?.vps?45:HOLD)||age< -10||states[i]?.status==='unavailable'))return null;
+
+ if(!snapshot&&(age>(overview?.vps?DAY_SECONDS:HOLD)||age< -10||(!overview?.vps&&offline(i))))return null;
  const [text,color]=roadKey[r.level];
- return {...r,text,color,snapshot,held:!snapshot&&age>45,age:Math.max(0,Math.round(age)),segment:roadLinks[i]};
+ return {...r,text,color,snapshot,held:!snapshot&&(age>45||offline(i)),age:Math.max(0,Math.round(age)),segment:roadLinks[i]};
 }
 function roadFeatures(){
  const features=[];
  if(roadMode)for(const k of Object.keys(roadLinks)){
   const i=Number(k),r=condition(i);
-  if(!r||!inRegion(i)||!inFlow(i))continue;
+  if(!r||!inRegion(i))continue;
   features.push({type:'Feature',geometry:{type:'LineString',coordinates:r.segment.coords},
     properties:{i,level:r.level,color:r.color,stamp:r.observed,street:r.segment.name,held:!!r.held}});
  }
  // At overlapping locations draw recent measurements on top and prioritize the selection.
- features.sort((a,b)=>Number(a.properties.i===id)-Number(b.properties.i===id)||a.properties.stamp-b.properties.stamp);
+ features.sort((a,b)=>Number(b.properties.held)-Number(a.properties.held)||Number(a.properties.i===id)-Number(b.properties.i===id)||a.properties.stamp-b.properties.stamp);
  return {type:'FeatureCollection',features}
 }
 const roadWidth=['interpolate',['linear'],['zoom'],9,3,13,5,16,8,19,13];
 const roadLayers=[
  {id:'road-rim',type:'line',source:'conditions',layout:{'line-cap':'round','line-join':'round'},
-  paint:{'line-opacity':['case',['==',['get','held'],true],.5,1],'line-color':'#10141b','line-width':['interpolate',['linear'],['zoom'],9,5,13,8,16,11,19,17]}},
+  paint:{'line-blur':['case',['==',['get','held'],true],2,0],'line-opacity':['case',['==',['get','held'],true],.5,1],'line-color':'#10141b','line-width':['interpolate',['linear'],['zoom'],9,5,13,8,16,11,19,17]}},
  {id:'road-traffic',type:'line',source:'conditions',layout:{'line-cap':'round','line-join':'round'},
-  paint:{'line-color':['get','color'],'line-width':roadWidth,'line-opacity':['case',['==',['get','held'],true],.5,1]}}
+  paint:{'line-color':['get','color'],'line-width':roadWidth,'line-blur':['case',['==',['get','held'],true],2,0],'line-opacity':['case',['==',['get','held'],true],.5,1]}}
 ];
 function setupRoads(){
  map.addSource('conditions',{type:'geojson',data:roadFeatures()});
@@ -258,8 +262,8 @@ function updateRoads(){
   for(const f of data.features){
    const p=f.properties,coords=f.geometry.coordinates.map(([x,y])=>[y,x]);
    const opacity=p.held?.5:1;
-   L.polyline(coords,{color:'#0d1218',weight:10,opacity,interactive:false}).addTo(roadGroup);
-   L.polyline(coords,{color:p.color,weight:7,opacity}).on('click',()=>choose(p.i)).addTo(roadGroup)
+   L.polyline(coords,{color:'#0d1218',weight:10,className:p.held?"historyRoad":"",opacity,interactive:false}).addTo(roadGroup);
+   L.polyline(coords,{color:p.color,weight:7,className:p.held?"historyRoad":"",opacity}).on('click',()=>choose(p.i)).addTo(roadGroup)
   }
  }else if(ready)map.getSource('conditions').setData(data);
 }
@@ -268,7 +272,7 @@ function showRoads(){
  hide('#roadCard',!roadMode||!!cams[id].external);
  if(roadMode){
   const n=roadFeatures().features.length;
-  text('#samplePeriod',paused?'Paused':connected?(past?'History · 24 h':overview?.vps?'Last 45 seconds':'Latest reading per camera'):showSaved?'Saved · 18 Dec 2026':'Disconnected');
+  text('#samplePeriod',paused?'Paused':connected?(overview?.vps?'Live + last 24 h':'Latest reading per camera'):showSaved?'Saved · 18 Dec 2026':'Disconnected');
   text('#coverage',n+' road views');
   $('#roadCard').style.setProperty('--road',r?.color||'#919da9');
   text('#roadName',link?'Near '+link.name:'Camera view only');

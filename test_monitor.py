@@ -12,9 +12,16 @@ class Check(unittest.TestCase):
             ids=sum((m.group(j,width) for j in range((len(m.DIRECT)+width-1)//width)),[])
             self.assertEqual(ids,m.DIRECT)
             self.assertEqual(len(set(ids)),506)
-    def test_flow(self):
-        for a,b,seconds,expected in [(10,0,30,'A only'),(0,11,31,'B only'),(10,0,29,'uncertain'),(15,1,88,'uncertain'),(3,3,9,'two-way observed')]:
-            self.assertEqual(m.direction([a,0,0,0,b,0,0,0],seconds),expected)
+    def test_hourly_columns(self):
+        import csv, json
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d)
+            row=[dt.datetime.now(t.WIB).isoformat(),m.DIRECT[0],"Camera","line",12,0,*range(8)]
+            (folder/'hours-0.json').write_text(json.dumps(dict(directory=m.DIGEST,rows=[row,row+["legacy"]])))
+            header,current,old=csv.reader(m.Hub(folder,8).history().decode().splitlines())
+            self.assertEqual(header[6:],m.COLUMNS)
+            self.assertEqual(current,old)
+            self.assertEqual(len(current),len(header))
     def test_parallel_no_dashboard(self):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)
