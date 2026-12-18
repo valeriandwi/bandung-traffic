@@ -1,0 +1,273 @@
+const $=q=>document.querySelector(q),mobile=()=>innerWidth<=760;
+const at=i=>[Number(cams[i].lng),Number(cams[i].lat)];
+const inRegion=i=>!$("#region").value||cams[i].region===$("#region").value;
+const mapped=i=>!!cams[i].lat&&!!cams[i].lng;
+const color=i=>roadMode?(condition(i)?.color||'#838993'):trafficAt(i).color;
+const pad=()=>mobile()?[0,54]:[-Math.min(198,innerWidth*.18),10];
+let map,flat,markers,ready=false,view3=true,tip;
+const yellowRoads=['match',['get','class'],['motorway','trunk','primary','secondary'],'#fff21b',['tertiary','minor'],'#c4ae1c','#68632c'];
+const neutralRoads=['match',['get','class'],['motorway','trunk','primary','secondary'],'#858b91',['tertiary','minor'],'#60656a','#383d41'];
+const mapStyle={version:8,light:{anchor:'viewport',color:'#fff',intensity:.62,position:[1.3,205,40]},
+sources:{city:{type:'vector',url:'https://tiles.openfreemap.org/planet'}},
+layers:[
+{id:'ground',type:'background',paint:{'background-color':'#141518'}},
+{id:'park',type:'fill',source:'city','source-layer':'park',paint:{'fill-color':'#1d211d'}},
+{id:'water',type:'fill',source:'city','source-layer':'water',paint:{'fill-color':'#030406'}},
+{id:'roads',type:'line',source:'city','source-layer':'transportation',filter:['!in','class','rail','ferry','aerialway','transit'],paint:{
+'line-color':neutralRoads,
+'line-width':['interpolate',['linear'],['zoom'],10,.4,14,['match',['get','class'],['motorway','primary','secondary','trunk'],2,.65],17,['match',['get','class'],['primary','motorway','secondary','trunk'],4,1.4],20,8],
+'line-opacity':['interpolate',['linear'],['zoom'],10,.5,16,.96]}},
+{id:'blocks',type:'fill-extrusion',source:'city','source-layer':'building',minzoom:13.7,
+paint:{'fill-extrusion-color':['interpolate',['linear'],['get','render_height'],4,'#454649',10,'#65666a',50,'#949599'],
+'fill-extrusion-height':['*',1.45,['coalesce',['get','render_height'],5]],'fill-extrusion-base':['coalesce',['get','render_min_height'],0],
+'fill-extrusion-opacity':['interpolate',['linear'],['zoom'],13.7,0,14.8,.97]}}
+]};
+function points(){
+ return {type:'FeatureCollection',features:cams.flatMap((c,i)=>mapped(i)&&inRegion(i)&&inFlow(i)?[{type:'Feature',geometry:{type:'Point',coordinates:at(i)},properties:{i,color:color(i),rate:trafficAt(i).rate,direction:observed(i)}}]:[])};
+}
+function center(i=id){
+ if(!mapped(i))return;
+ if(flat)flat.setView(at(i).reverse(),16);
+ else map.flyTo({center:at(i),zoom:15.4,pitch:view3?57:0,bearing:view3?-27:0,offset:pad(),duration:1100});
+}
+function refreshMap(){
+ updateRoads();scheduleTags();
+ if(flat){markers.clearLayers();cams.forEach((c,i)=>{
+  if(!mapped(i)||!inRegion(i)||!inFlow(i))return;
+  const icon=L.divIcon({className:'',html:'<div class="pin '+(id===i?'chosen':'')+'" style="width:16px;height:16px;background:'+color(i)+'"></div>',iconSize:[16,16]});
+  markers.addLayer(L.marker(at(i).reverse(),{icon,title:c.cctv_name+' · '+trafficAt(i).note}).on('click',()=>choose(i)))
+ });return}
+ if(!ready)return;
+ map.getSource('cams').setData(points());
+ for(const l of ['selection','focus-ring','focus'])map.setFilter(l,['==','i',id]);
+}
+function city(){
+ const coords=cams.flatMap((c,i)=>mapped(i)&&inRegion(i)&&inFlow(i)?[at(i)]:[]);
+ if(!coords.length)return;
+ if(flat)flat.fitBounds(coords.map(x=>x.reverse()),{padding:[25,25],maxZoom:16});
+ else{
+ const b=coords.reduce((b,p)=>b.extend(p),new maplibregl.LngLatBounds());
+ view3=false;$('#tilt').classList.remove('on');
+ map.fitBounds(b,{maxZoom:16,padding:{top:mobile()?195:115,bottom:mobile()?118:88,left:40,right:mobile()?35:425},duration:950,bearing:0,pitch:0});
+ }}
+function fallback(){
+ if(flat)return;
+ ready=false;
+ if(map)map.remove();
+ $('#map').innerHTML='';
+ $('#map').classList.toggle('neutralBase',roadMode);
+ flat=L.map('map',{zoomControl:false,preferCanvas:true}).setView(at(id).reverse(),16);
+ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{className:'fallback',maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(flat);
+ flat.on('move zoom resize',scheduleTags);
+ markers=L.markerClusterGroup({maxClusterRadius:30,iconCreateFunction:c=>L.divIcon({className:'cluster',html:c.getChildCount(),iconSize:[34,34]})}).addTo(flat);
+ $('#tilt').hidden=true;$('#notice').hidden=false;$('#notice').textContent='2D mode · 3D map unavailable in this browser';refreshMap()
+}
+function initMap(){
+ $('#city').onclick=city;$('#locate').onclick=$('#center').onclick=()=>center();
+ $('#plus').onclick=()=> (flat||map).zoomIn();$('#minus').onclick=()=> (flat||map).zoomOut();
+ $('#tilt').onclick=()=>{view3=!view3;$('#tilt').classList.toggle('on',view3);map.easeTo({pitch:view3?57:0,bearing:view3?-27:0})};
+ try{
+ map=new maplibregl.Map({container:'map',style:mapStyle,center:at(68),zoom:15.4,pitch:57,bearing:-27,maxPitch:72,minZoom:8,maxZoom:19,attributionControl:false});
+ map.addControl(new maplibregl.AttributionControl({compact:true}));
+ map.easeTo({center:at(id),offset:pad(),duration:0});
+ map.on('error',e=>{console.warn(e.error);if(e.sourceId==='city'&&!map.isSourceLoaded('city')){ $('#notice').hidden=false;$('#notice').textContent='Map tile unavailable. Check your connection.' }});
+ map.once('load',()=>{
+ ready=true;$('#notice').hidden=true;map.on('move',scheduleTags);scheduleTags();
+ setupRoads();
+ map.addSource('cams',{type:'geojson',data:points()});
+ map.addLayer({id:'markers',type:'circle',source:'cams',paint:{'circle-pitch-alignment':'viewport','circle-color':['get','color'],'circle-stroke-width':2,'circle-stroke-color':'#08090a','circle-radius':['interpolate',['linear'],['zoom'],10,3,13,5,16,8]}});
+ for(const [layer,r,fill,w] of [['selection',32,'#ffee2440',0],['focus-ring',18,'#101010',2],['focus',10,['get','color'],1]])
+ map.addLayer({id:layer,type:'circle',source:'cams',filter:['==','i',id],paint:{'circle-radius':r,'circle-color':fill,'circle-stroke-color':'#ffee29','circle-stroke-width':w}});
+ map.on('click',e=>{
+ const f=map.queryRenderedFeatures([[e.point.x-6,e.point.y-6],[e.point.x+6,e.point.y+6]],{layers:['markers']});
+ if(!f.length){
+  const road=map.queryRenderedFeatures(e.point,{layers:['road-traffic']})[0];
+  if(road)choose(road.properties.i);
+  return
+ }
+ if(f.length>1&&map.getZoom()<16.7){map.easeTo({center:e.lngLat,zoom:Math.min(18,map.getZoom()+2),offset:pad()});return}
+ const ids=f.map(a=>a.properties.i);choose(ids[(ids.indexOf(id)+1)%ids.length])
+ });
+ tip=new maplibregl.Popup({closeButton:false,closeOnClick:false,offset:15});
+ map.on('mousemove','markers',e=>{map.getCanvas().style.cursor='pointer';let i=e.features[0].properties.i;const c=roadMode&&condition(i);tip.setLngLat(at(i)).setText(title(i)+' · '+(c?c.text+' · '+roadWhen(c):trafficAt(i).note)).addTo(map)});
+ map.on('mouseleave','markers',()=>{map.getCanvas().style.cursor='';tip.remove()});
+ center(id)
+ });
+ setTimeout(()=>{if(!ready&&!flat)fallback()},14500)
+ }catch(e){console.warn(e);fallback()}
+}
+
+// Keep labels in screen space, independent of the bearing of the camera or map.
+let tagsOn=true, pendingTags=0;
+function scheduleTags(){
+ if((!ready&&!flat)||pendingTags)return;
+ pendingTags=requestAnimationFrame(()=>{pendingTags=0;paintTags()})
+}
+function paintTags(){
+ const layer=$('#mapTags'),box=$('#map').getBoundingClientRect();
+ if(!tagsOn){layer.replaceChildren();return}
+ layer.style.width=box.width+'px';layer.style.height=box.height+'px';
+ const overlaps=(a,b)=>a.l<b.r&&a.r>b.l&&a.t<b.b&&a.b>b.t;
+ const occupied=['.nav','#explore','.key','aside','#notice'].map(sel=>$(sel)).filter(el=>el&&!el.hidden).map(el=>{
+  const r=el.getBoundingClientRect();return {l:r.left-box.left-4,r:r.right-box.left+4,t:r.top-box.top-4,b:r.bottom-box.top+4}
+ });
+ const items=[];
+ for(let i=0;i<cams.length;i++){
+  if(!mapped(i)||!inRegion(i)||!inFlow(i))continue;
+  const m=trafficAt(i),road=roadMode&&condition(i);
+  if(roadMode){
+   m.rate=null;
+   m.road=road?road.text:'';
+   m.saved=road?road.snapshot:m.saved;
+   m.color=road?road.color:'#abb3b8';
+   if(road)m.note=(road.segment?.name||'Camera')+' · '+road.text+' · '+roadWhen(road);
+  }
+  if(i!==id&&!m.road&&m.rate===null&&m.direction==='unknown')continue;
+  const pt=flat?flat.latLngToContainerPoint(at(i).reverse()):map.project(at(i));
+  if(pt.x<0||pt.x>box.width||pt.y<0||pt.y>box.height)continue;
+  const rank=i===id?1000:m.road?700:(m.direction==='one'?400:m.direction==='two'?300:0)+Math.min(199,m.rate||0);
+  items.push({i,m,x:Math.round(pt.x),y:Math.round(pt.y),rank})
+ }
+ items.sort((a,b)=>b.rank-a.rank);
+ const old=new Map([...layer.children].map(b=>[Number(b.dataset.i),b]));
+ const max=mobile()?14:55;
+ let drawn=0;
+ for(const {i,m,x,y} of items){
+  if(drawn>=max)break;
+  const selected=i===id;
+  const rate=m.road||(m.rate===null?'':m.rate+'/min');
+  const label=m.direction==='unknown'?(selected&&!m.road?(m.usable?'Uncertain':'No data'):''):m.label;
+  const w=(m.saved?18:0)+(rate?rate.length*8+7:0)+(label?label.length*8+6:0)+18;
+  const gap=selected?25:13;
+  const options=[[x-w/2,y-32-gap],[x-w/2,y+gap],[x+gap,y-16],[x-w-gap,y-16]];
+  let pos;
+  for(const [l,t] of options){
+   const b={l:l-3,t:t-3,r:l+w+3,b:t+35};
+   if(b.l>=2&&b.r<box.width-2&&b.t>=2&&b.b<box.height-2&&!occupied.some(a=>overlaps(a,b))){
+    pos={l,t};occupied.push(b);break
+   }
+  }
+  if(!pos)continue;
+  let el=old.get(i);
+  if(!el){
+   el=document.createElement('button');el.dataset.i=i;
+   el.onclick=()=>choose(i);
+   layer.append(el)
+  }
+  old.delete(i);
+  el.className='mapTag'+(selected?' selected':'');
+  el.style.setProperty('--tone',m.color);
+  el.style.width=w+'px';
+  el.style.transform='translate('+Math.round(pos.l)+'px,'+Math.round(pos.t)+'px)';
+  el.style.left='0';el.style.top='0';
+  const caption=title(i)+' · '+m.note;
+  if(el.title!==caption||el.dataset.label!==label||el.dataset.rate!==rate){
+   el.title=caption;el.setAttribute('aria-label',caption);
+   el.dataset.label=label;el.dataset.rate=rate;
+   el.innerHTML=(m.saved?'<i class="clockIcon" aria-hidden="true"></i>':'')+(rate?'<b>'+rate+'</b>':'')+label;
+  }
+  drawn++;
+ }
+ old.forEach(b=>b.remove())
+}
+$('#tagToggle').onclick=()=>{
+ tagsOn=!tagsOn;
+ $('#tagToggle').setAttribute('aria-pressed',String(tagsOn));
+ $('#tagToggle').textContent=tagsOn?'Labels on':'Labels off';
+ if(!tagsOn)$('#mapTags').replaceChildren();
+ else scheduleTags()
+};
+window.addEventListener('resize',scheduleTags);
+let roadMode=true,roadLinks={},roadSamples={},roadGroup=null,replayMotion={},playbackSecond=-1;
+function isPlayback(i){return showSaved&&i===68&&id===68&&!connected&&!server&&playbackSecond>=0}
+function syncRoadReplay(){
+ const v=$('video');
+ const sec=v.ended||id!==68||connected||server?-1:Math.floor(v.currentTime);
+ if(playbackSecond===sec)return;
+ playbackSecond=sec;
+ if(roadMode&&cams.length){refreshMap();showRoads()}
+}
+for(const event of ['play','timeupdate','seeked','ended'])$('video').addEventListener(event,syncRoadReplay);
+const roadKey={moving:['Moving','#37de89'],slow:['Slow','#ffb32c'],heavy:['Heavy','#ff4d48'],stopped:['Stopped','#bb1744']};
+function condition(i){
+ const snapshot=showSaved&&!connected&&!server;
+ if(!snapshot&&(!connected||paused))return null;
+ const playing=isPlayback(i);
+ const r=playing?replayMotion[playbackSecond]:snapshot?roadSamples[i]:reading(i)?.road;
+ if(playing&&r&&roadKey[r.level]){
+  return {...r,observed:0,text:roadKey[r.level][0],color:roadKey[r.level][1],snapshot:true,playback:true,segment:roadLinks[i]}
+ }
+ if(!r||!Object.hasOwn(roadKey,r.level)||!Number.isFinite(r.observed))return null;
+ const age=currentTime()-r.observed;
+ if(!snapshot&&(age>45||age< -10||states[i]?.status==='unavailable'))return null;
+ const [text,color]=roadKey[r.level];
+ return {...r,text,color,snapshot,age:Math.max(0,Math.round(age)),segment:roadLinks[i]};
+}
+function roadFeatures(){
+ const features=[];
+ if(roadMode)for(const k of Object.keys(roadLinks)){
+  const i=Number(k),r=condition(i);
+  if(!r||!inRegion(i)||!inFlow(i))continue;
+  features.push({type:'Feature',geometry:{type:'LineString',coordinates:r.segment.coords},
+    properties:{i,level:r.level,color:r.color,stamp:r.observed,street:r.segment.name}});
+ }
+ // At overlapping locations draw recent measurements on top and prioritize the selection.
+ features.sort((a,b)=>Number(a.properties.i===id)-Number(b.properties.i===id)||a.properties.stamp-b.properties.stamp);
+ return {type:'FeatureCollection',features}
+}
+const roadWidth=['interpolate',['linear'],['zoom'],9,3,13,5,16,8,19,13];
+const roadLayers=[
+ {id:'road-rim',type:'line',source:'conditions',layout:{'line-cap':'round','line-join':'round'},
+  paint:{'line-color':'#10141b','line-width':['interpolate',['linear'],['zoom'],9,5,13,8,16,11,19,17]}},
+ {id:'road-traffic',type:'line',source:'conditions',layout:{'line-cap':'round','line-join':'round'},
+  paint:{'line-color':['get','color'],'line-width':roadWidth}}
+];
+function setupRoads(){
+ map.addSource('conditions',{type:'geojson',data:roadFeatures()});
+ for(const layer of roadLayers)map.addLayer(layer);
+ map.on('mouseenter','road-traffic',()=>{map.getCanvas().style.cursor='pointer'});
+ map.on('mousemove','road-traffic',e=>{
+   const i=e.features[0].properties.i,r=condition(i);
+   if(r&&r.segment&&tip)tip.setLngLat(e.lngLat).setText(r.segment.name+' · '+r.text+' · '+roadWhen(r)).addTo(map)
+ });
+ map.on('mouseleave','road-traffic',()=>{map.getCanvas().style.cursor='';tip?.remove()})
+}
+function roadWhen(r){
+ return r.playback?'Replay · '+playbackSecond+' s':r.snapshot?'Saved '+new Date(r.observed*1000).toLocaleTimeString('en-GB',{timeZone:'Asia/Jakarta'})+' WIB':r.age+'s ago · delayed feed'
+}
+function updateRoads(){
+ const data=roadFeatures();
+ if(flat){
+  if(!roadGroup)roadGroup=L.layerGroup().addTo(flat);
+  roadGroup.clearLayers();
+  for(const f of data.features){
+   const p=f.properties,coords=f.geometry.coordinates.map(([x,y])=>[y,x]);
+   L.polyline(coords,{color:'#0d1218',weight:10,interactive:false}).addTo(roadGroup);
+   L.polyline(coords,{color:p.color,weight:7}).on('click',()=>choose(p.i)).addTo(roadGroup)
+  }
+ }else if(ready)map.getSource('conditions').setData(data);
+}
+function showRoads(){
+ const r=condition(id),link=roadLinks[id];
+ hide('#roadCard',!roadMode||!!cams[id].external);
+ if(roadMode){
+  const n=roadFeatures().features.length;
+  text('#samplePeriod',paused?'Paused':connected?'Last 45 seconds':showSaved?'Saved · 18 Dec 2026':'Disconnected');
+  text('#coverage',n+' road views');
+  $('#roadCard').style.setProperty('--road',r?.color||'#919da9');
+  text('#roadName',link?'Near '+link.name:'Camera view only');
+  text('#roadLevel',r?r.text:'No estimate');
+  text('#roadTime',r?roadWhen(r):isPlayback(id)?'Replay · Waiting for tracks':connected?'Waiting for stable vehicle tracks':'Connect live to analyze this camera');
+  text('#roadDetail',r?r.seconds+' s of footage · '+r.tracks+' tracks · Queue visible in '+r.queued+'% of frames.'+(link?' Approximate road match.':' No reliable road match.'):'Roads stay gray until there is enough evidence.');
+ }
+}
+document.querySelectorAll('[data-layer]').forEach(b=>b.onclick=()=>{
+ roadMode=b.dataset.layer==='roads';
+ for(const btn of document.querySelectorAll('[data-layer]')){
+  btn.classList.toggle('on',btn===b);btn.setAttribute('aria-pressed',String(btn===b))
+ }
+ hide('#roadLegend',!roadMode);hide('#countLegend',roadMode);
+ if(ready)map.setPaintProperty('roads','line-color',roadMode?neutralRoads:yellowRoads);
+ if(flat)$('#map').classList.toggle('neutralBase',roadMode);
+ refreshMap();render()
+});

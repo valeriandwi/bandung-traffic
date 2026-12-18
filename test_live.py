@@ -1,0 +1,90 @@
+"""Offline checks for the local camera scheduler, freshness, limits and pause."""
+import asyncio,threading,unittest,time
+from types import SimpleNamespace
+import live,traffic as t
+
+class AllFeeds(unittest.TestCase):
+    def test_default_coverage(self):
+        self.assertEqual(len(live.direct(t.CAM)),506)
+        self.assertGreater(live.capacity(506),1)
+        self.assertEqual(live.capacity(506,0),1)
+        self.assertEqual(live.capacity(506,505),506)
+    def test_age_and_counts(self):
+        data={
+            0:dict(status='tracking',sourceTime=105,counts=[0]*8,road={'observed':104}),
+            1:dict(status='sampled',counts=[4]*8),
+            2:dict(status='sampling',sourceTime=125,counts=None,profile='learning'),
+            3:dict(status='recent',sourceTime=112,counts=[2]*8),
+            4:dict(status='sampling',sourceTime=92,counts=[4]*8),
+            5:dict(status='unavailable',counts=[2]*8)}
+        out=live.clean(data,150)
+        self.assertTrue('road' not in out[0] and 1 not in out and 'counts' not in out[5])
+        self.assertEqual(out[4]['status'],'delayed')
+        self.assertEqual(live.clean(data,200)[3]['status'],'queued')
+        info=live.coverage(out,506,4)
+        self.assertEqual((info['counting'],info['freshCounts'],info['learning'],info['offline']),(1,2,1,1))
+        self.assertEqual(live.coverage(live.clean(data,200),506,4)['freshCounts'],0)
+    def test_interframe(self):
+        import numpy as np
+        frame=np.zeros((288,384),np.uint8)
+        frame[110:178,148:236]=np.random.default_rng(42).integers(0,256,(68,88),dtype=np.uint8)
+        hits=[(.5,.5,.25,.25,0,.8)]
+        moved=live.Interframe.follow(frame,np.roll(frame,3,axis=1),hits)
+        self.assertEqual(len(moved),1)
+        self.assertAlmostEqual(moved[0][0],.5+3/384,places=4)
+        self.assertEqual(moved[0][4],0)
+        self.assertEqual(live.Interframe.follow(frame,np.zeros_like(frame),hits),[])
+        tracker=live.Interframe()
+        calls=[]
+        def model(image):
+            calls.append(1)
+            return hits
+        for _ in range(11):
+            tracker.step(model,None,np.repeat(frame[:,:,None],3,axis=2),5,False)
+            self.assertTrue(3<=tracker.stride<=5)
+        self.assertTrue(3<=len(calls)<=4)
+    def test_rolling(self):
+        w=live.Window()
+        for i in range(80):
+            seconds,v=w.sample(500+i,[i+1]+[0]*7,1)
+        self.assertEqual((seconds,v[0]),(45,45))
+        self.assertEqual(w.sample(660,[80]+[0]*7,1),(1,[0]*8))
+    def test_all_feeds_scheduled(self):
+        active=set();seen=set();held=[];peak=[]
+        lock=threading.Lock()
+        def frames(i,mode,model,wanted):
+            with lock:
+                if i in active:held.append(i)
+                active.add(i);seen.add(i)
+                peak.append(len(active))
+            time.sleep(.002)
+            with lock:active.remove(i)
+            yield 3
+        env={**vars(t),'selected':68,'rotating':True,'active':lambda:True,'segments':frames,'state':{},'assignments':{}}
+        pool=live.CameraPool(env,4)
+        async def scenario():
+            top=asyncio.create_task(pool.run())
+            for n in range(200):
+                await asyncio.sleep(.01)
+                if len(seen)==505:break
+            self.assertEqual(len(pool.jobs),506)
+            self.assertEqual(seen,set(t.direct_ids)-{68})
+            self.assertEqual(max(peak),4)
+            self.assertFalse(held)
+            pool.stop.set()
+            top.cancel()
+            await asyncio.gather(top,return_exceptions=True)
+        try:asyncio.run(scenario())
+        finally:pool.workers.shutdown()
+    def test_error_isolation(self):
+        def fail(*args):raise ValueError('Offline test stream')
+        env={**vars(t),'selected':68,'rotating':True,'active':lambda:True,'segments':fail,'state':{},'assignments':{}}
+        pool=live.CameraPool(env,2)
+        with self.assertRaises(ValueError):pool.step(0,None)
+        self.assertFalse(env['assignments'])
+        self.assertEqual(env['state'][0]['status'],'unavailable')
+        self.assertEqual(pool.step(68,None),(0,None))
+        env['rotating']=False
+        self.assertEqual(pool.step(0,None),(0,None))
+        pool.workers.shutdown()
+if __name__=='__main__':unittest.main()

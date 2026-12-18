@@ -1,0 +1,173 @@
+# Bandung Traffic Atlas
+
+## Local monitoring
+
+**All cameras** starts with Python. It schedules the 506 direct streams in the bundled directory. The 17 Cimahi listings open in the provider player. Some streams may be offline, too old to use or still learning a counting line.
+
+One slot follows the selected camera and retries if it goes offline. The remaining slots take turns processing a segment from each other direct feed. Each camera keeps its own tracker for consecutive segments. Capacity is chosen at startup from CPU and memory. The test Mac had four slots. A full pass can take many minutes. Continuous simultaneous coverage requires enough capacity for every stream.
+
+- **Counting now** shows active feeds with a usable counting line. A valid count can be zero.
+- **Fresh counts** includes active and recently sampled feeds with a reading up to 45 seconds old. The volume and direction indicators use up to 45 seconds of analyzed video per feed. The congestion layer needs enough tracked movement to estimate a condition.
+- **Waiting** includes cameras queued for a turn. A missing measurement means unknown traffic. The activity panel also shows how many cameras are learning, offline or delayed.
+- **Pause** stops local capture and counting. **Resume** restarts them. **Focus only** uses the selected feed. Choose **All cameras** to restart background analysis.
+
+Keep the Mac awake and the Python service running. Closing a browser tab leaves the service working. Video downloads and inference consume bandwidth and power, and the local history grows over time. To pause automatically about 25 seconds after the dashboard stops checking in, start with `python3 traffic.py --while-open --open`. Use `--workers 0` for a single camera or `--workers 1` for one background feed plus the selected camera.
+
+In All cameras mode, the general tracker uses optical flow between neural network detections, refreshing detections every two to five analysis frames depending on load. Fast or small vehicles may be missed. The accuracy figures below apply only to the separate Antapani model, which keeps its original detector cadence. For general views, choose Focus only to run detection on each analyzed frame starting with the next segment.
+
+## Server monitoring and direction filters
+
+For 24/7 monitoring on Linux, use the [server guide](SERVER.md). The server runs continuously once deployed.
+
+Select **One-way** or **Two-way** above the map to filter the camera list and map by observed movement. One-way requires ten crossings in one direction, zero in reverse and at least 30 seconds of analyzed video. Two-way requires three crossings each way. Other observations stay uncertain. The live map uses recent video for each feed. Recorded samples use their own durations. Directions refer to traffic visible at a line. They cannot establish road regulations.
+
+## Congestion layer
+
+Select **Congestion** to see camera-based road conditions. Select **Volume** for crossings per minute. The road view uses a new motion estimator in `congestion.py`. It uses movement and queue persistence independently of vehicle counts. It does not provide measured speed or travel time.
+
+The bundled local dashboard connects automatically. If Python disconnects, the dashboard clears live readings and retries. Choose **Saved samples** while disconnected to inspect the 18 December 2026 archive. Saved road samples have separate timestamps from the volume samples. The Antapani replay shows estimates for the recorded clip. Live readings expire 45 seconds after the estimated video timestamp. The estimate uses the segment request time, HTTP date information when available and the position in the clip. Provider buffering, missing dates and clock errors can hide additional delay.
+
+### Reading the colors
+
+Green means moving, amber means slow, red means heavy queues, and dark red means predominantly stopped. Gray is unknown. The estimator compares center displacement to the size of each tracked vehicle near the counting line. It requires at least 7.5 seconds of footage, three tracks and 16 track observations. The rolling window is at most 18 seconds. Two or more nearly stationary vehicles in a frame count as evidence of a queue. Queue presence over 28% or 60% of frames is combined with stopped observations for heavy and stopped labels. Interrupted segments reset motion history. Antapani uses the first counting line. A temporarily red traffic signal, parking, perspective, partial coverage and tracking errors can affect the result. These are heuristic estimates and have not been validated against ground-truth vehicle speeds.
+
+`site/dist/road-links.json` contains 300 approximate links for 500 geolocated cameras. Each is a nearby named road centerline clipped to at most 132 metres. Matches use street names and proximity, or a single nearby major road. The links cannot verify which lane or direction the camera sees. Review them before operational use. The layer does not extrapolate across neighborhoods or unobserved junctions. For overlapping coverage, the selected camera is drawn on top. Camera views without a confident road association can show a condition on the panel only.
+
+Road geometry is derived from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) via [OpenFreeMap](https://openfreemap.org/) and [OpenMapTiles](https://openmaptiles.org/). The road geometry database is available under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+
+## Map traffic indicators
+
+The map estimates line crossings per minute from the total of both directions divided by analyzed video seconds, multiplied by 60. It waits for 12 seconds of video and rounds to whole vehicles per minute. Green indicates 1–19, amber 20–49 and coral 50 or more. Gray covers missing measurements and zero crossings. These are display thresholds, not estimates of travel speed or congestion. A queue at a red light can produce a low reading.
+
+The map labels show one-way or two-way movement when there is enough evidence. A clock marks saved readings. Select a camera to see when it was processed, the sample length, counts and observed direction. Zoom in to separate nearby labels. **Labels on** toggles them without changing filters. The archive includes 101 dated aggregate samples plus the reviewed Antapani minute. They cover different time windows on 18 December 2026. The server view uses only worker data.
+
+To regenerate the local static snapshot from SQLite, run `python snapshot.py` in the same Python environment used for the desktop service. It only uses samples from the current line, groups nearby segments, and excludes short windows. It writes aggregate measurements to `site/dist/traffic-samples.json`. It does not automatically republish the private website.
+
+## Quick start on macOS
+
+1. Keep the extracted Bandung folder together. Double-click **Start Bandung.command**. It uses Python 3, checks the installed libraries and creates a local virtual environment if needed. On first use, allow time for any Python packages to install. The ONNX model is included.
+2. Open [the local dashboard](http://127.0.0.1:8765/). Keep the Python window open. Use **Pause** to stop processing or Control-C in the Python window to stop the service.
+3. Choose **City view** to see the city. Zoom in and select a camera dot, or use search. Click the star to save a camera in this browser. The map uses approximate building heights and yellow street lines. The lines do not indicate congestion.
+4. Fly Over Antapani 01 starts with a trained two-wheeler classifier and two fixed lines. Selecting a custom line switches to the general tracker with the Bandung classifier. Choose **Restore Antapani model** to switch back. Click **Set line** on an active camera. Pick two points so that the connecting line crosses the traffic lanes. The yellow arrow is A and the white arrow is B. Reverse the endpoints to swap them. Aim for large, unobstructed vehicles. Check the view again after a camera moves. A line change restarts counting and the choice is saved.
+5. Use **Export CSV** for completed video segments. The current segment may still be in progress.
+
+The [private web version](https://bandung-traffic-obs-8d13.appealingoriole4.chatgpt.site) starts with a one-minute reviewed recording from Fly Over Antapani 01. Start Python on the same computer and select **Connect Python**, then **Connect to Python**. If the browser blocks access to localhost, use the local dashboard. Use one active dashboard per server because tabs share one selected feed. The hosted site contains the public directory and a sample clip. Live inference, counting and the SQLite history run locally. No paid AI tokens, account for the model, or map API key are needed. Internet access is required for current feeds and map tiles.
+
+## Terminal setup
+
+Tested using Python 3.12 on an Apple silicon Mac. Run these commands from the Bandung directory.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python test_traffic.py
+.venv/bin/python traffic.py --open
+```
+
+The bundled browser interface is in `site/dist`. The script binds to the loopback interface on port 8765. The server accepts the local site and the published private site as browser origins. Do not expose the server on the internet. Close other dashboards before changing cameras. A webcam and microphone are unnecessary.
+
+## Automatic counting lines
+
+Open the camera list and choose **Auto lines**. Try **Cicadas - Cikutra 02** for an example with repeat crossings. On a live view, the yellow line marks the counting boundary. A and B follow the on-screen arrows. The line is fitted across the main traffic flow. A single line can miss turning vehicles, side roads or separate carriageways. It does not measure every approach to a junction.
+
+- **Learning** shows video and waits for enough consistent motion. It withholds counts and writes no new crossing records during fitting. Leave the service running. A successful fit restarts counting and stays in the local SQLite database. A quiet view can stay in learning indefinitely. A live learning session uses the current track history. Background tracking restarts after a sequence gap. Selecting the camera can help it observe enough continuous motion.
+- **Recalibrate line** discards the active automatic fit for that camera and learns a new one. Use it after a camera pans or zooms. The service does not continuously detect changes in camera position.
+- **Set line** saves a manual override. **Restore automatic line** removes the override and resumes the available automatic fit or learning. Antapani retains its separate dual-line model. The report covers the initial survey only. Manual edits and later fits remain local to each installation.
+- Counts can include bicycles. Poor visibility, occlusions, parked vehicles, lighting changes and short clips can all affect results. Review a sample before using estimates for decisions.
+
+### Survey on 18 December 2026
+
+The code checked all 506 direct listings in the 523-camera Bandung Raya directory. It used 1,672 short video windows from 326 cameras, including 287 in Kota Bandung. Later samples were available for 309 cameras. The raw survey recordings are excluded from this package.
+
+| Baseline profile | Cameras | Interpretation |
+| --- | ---: | --- |
+| Auto | 231 | A line fits at least three consistent track segments spanning two or more time windows |
+| Special | 1 | Fly Over Antapani 01 has two previously calibrated lines |
+| Learning | 94 | Footage decoded but lacks a stable fit |
+| Unavailable | 180 | Missing, stale, unsupported or unreachable direct stream at sampling time |
+| External | 17 | Player-only listings in Cimahi |
+
+The survey tracked corners inside detected vehicles forward and backward with optical flow. It rejected unstable views, short displacements and erratic paths. The line crosses a cluster of similarly oriented trajectories in either direction. For 154 cameras, a first-clip line could be tested independently in the next clip. At least one tracked vehicle crossed that fixed line on 128 cameras. Where the check failed or was unavailable, the procedure tried fitting across all usable clips. The other 103 automatic lines have only fitting evidence. Repeat crossings indicate that a line intersects traffic. They cannot establish counting accuracy, full lane coverage or direction accuracy.
+
+Open `camera-report.csv` for each camera's outcome. Endpoints are fractions of image width and height from the top left. A blank second-sample result means no independent test. A zero means the first line had no observed repeat and the final fitted line may differ. Counts of supporting tracks are short motion segments and may include the same vehicle across windows.
+
+### Training and reproducibility
+
+The included YOLO11n network supplies candidate boxes and approximate labels. The new local logistic regression model in `twowheel.json` uses image gradients, intensity patterns and shape to verify weaker two-wheeler proposals. The original YOLO weights remain unchanged. The classifier only adds low-score proposals that do not overlap existing vehicle detections. The tracker still requires movement and a crossing.
+
+There were 4,811 training examples from 326 cameras. Of these, 576 were two-wheeler examples from 153 cameras. Other examples included pedestrians, larger vehicles and background patches. The classifier accepted 139 examples in an 82-camera holdout, 127 of which agreed with the positive labels among 199 detector-labeled two-wheelers. These are comparisons to automatic labels on individual crops. They do not measure real motorcycle crossing precision or recall. The final fit uses all examples. The separate reviewed Antapani benchmark below applies only to that specialized model.
+
+Run these commands from a copy of the Bandung folder with the Python environment activated. Training and reporting replace the corresponding bundled files. Restart the server after changing weights or lines.
+
+```sh
+python -m pip install -r requirements.txt "scikit-learn>=1.4,<2"
+python train.py
+python report.py
+python -m unittest test_traffic test_calibration
+```
+
+These commands use `training-features.npz` and `track-evidence.json` offline. The model uses NumPy arrays and JSON parameters. For a new survey, run `python survey.py --refresh` in a separate copy. This contacts the public sources, takes a second sample and retries quiet or transiently unavailable views. It uses several GB of temporary storage and replaces the baseline, weights, evidence and report. Temporary images and segments are removed on normal exit. Use only where authorized. Results vary with traffic and availability.
+
+## Antapani motorcycle benchmark
+
+The camera-specific classifier runs on Fly Over Antapani 01. Search for Antapani and connect Python to see it. A yellow line covers the far side and a white line covers the near side. A green circle indicates an accepted two-wheeler crossing. Boxes show individual detections, so a weak detection confirmed by motion can yield a crossing without a visible box. Other views use the general Bandung classifier. The original model weights are unchanged.
+
+The additional logistic regression model uses the speed, direction, dimensions and class scores of tracked candidates, including possible riders partly obscuring motorcycles. It was fit on 182 track candidates from the original 60-second recording using approximate visual crossing times as weak labels. Six temporal folds were used for development. It checks for nearby duplicates before counting. A new 40-second daytime sample from the same camera was kept separate for evaluation. No imagery is sent to a hosted ML service.
+
+| Two-wheeler crossings | Reviewed | Matched | Extra | Missed | Precision | Recall |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Previous tracker, both sides | 53 | 2 | 0 | 51 | 100% | 3.8% |
+| Updated, far | 25 | 19 | 2 | 6 | 90.5% | 76.0% |
+| Updated, near | 28 | 14 | 0 | 14 | 100% | 50.0% |
+| Updated, both sides | 53 | 33 | 2 | 20 | 94.3% | 62.3% |
+
+The comparison uses the same YOLO11n inputs at 6 frames per second and the same two lines for both trackers. Match one prediction per reviewed event on the same side within 0.35 seconds. Previous event timestamps come from track confirmation. The new tracker interpolates the crossing time. The improved counts still miss traffic, especially in the near lanes. Motorcycles, scooters and possible bicycles share a class. These results do not establish motorcycle-only accuracy or performance under different lighting, viewpoints or locations. The review was visual and has timing uncertainty.
+
+Run `python3 benchmark.py` to repeat the evaluation. The training sample is `site/dist/antapani.mp4`. The separate test sample is `antapani-test.mp4`. The reference times are in `crossings.csv`. To refit the classifier in the same Python environment, install `scikit-learn` and run `python3 benchmark.py --fit`. This overwrites `riders.json`. Tested with ONNX Runtime 1.21.1 and scikit-learn 1.4.2. Numerical results can vary by inference backend.
+
+## Regional directory
+
+The [Isola Bandung directory](https://isolabandung.or.id/cctv) links to four providers. Isola says its own local network is still in development. The updated atlas includes 523 listings and 500 mapped positions, some shared. Search includes 23 listings without reliable map coordinates. Existing camera indices remain unchanged.
+
+| Source | Listings | Mapped | Access |
+| --- | ---: | ---: | --- |
+| [Pelindung](https://pelindung.bandung.go.id/) | 436 | 435 | Public HLS |
+| [Bandung Regency](https://dishub.bandungkab.go.id/cctv/) | 12 | 7 | Public HLS, five ambiguous locations omitted from the map |
+| [West Bandung](https://atcs.bandungbaratkab.go.id/) | 58 | 58 | HLS when the public player is available |
+| [Cimahi](https://smartcity.cimahikota.go.id/cctv) | 17 | 0 | Provider player only, no local counts |
+
+Use the source selector to filter the map and list. Some providers restrict embedding, in which case use the linked player below the panel. All 506 HLS entries are eligible for analysis, subject to availability. The scheduler skips the Cimahi entries. The app resolves regional playlists on demand. Feeds may be delayed, offline or unavailable. See the camera report for individual availability.
+
+## What the numbers mean
+
+- The Pelindung directory snapshot from 18 December 2026 contains 436 listings and 435 usable coordinate pairs. CCTV TPS Tegalega 03 lacks coordinates. Six malformed single-slash HTTPS prefixes were normalized. Camera availability and positions can change. A listing does not guarantee a working road view.
+- The local service requests the newest completed MPEG-TS segment listed by the public HLS player. A delayed moving image is expected. The overlay clock can be minutes behind. Processing time is the local time in WIB and is independent of the camera clock. The code can skip intervening segments if processing falls behind. It clears active tracks after a sequence gap. A failed selected stream retries after roughly 30 seconds.
+- Active cameras and recent observations are shown separately. The map can show a short sample while another camera is being processed. Check the sample length and timestamp.
+- The foreground view shows recent counts for the selected camera. The model predicts object boxes, associates short tracks by motion and size, and counts each track once if its center crosses the finite line. Approaching a line without crossing should not count. The classes are two-wheelers including bicycles, cars, trucks and buses. Directions are relative to the image.
+- History records segment increments, video seconds processed, processing time, counting line and camera name. A and B have separate columns for each class. Avoid adding overlapping samples, different lines or views along the same route to estimate distinct vehicles. Individual vehicles can pass several cameras. Local storage contains aggregate counts and calibration, without face or plate recognition. Temporary video segments are discarded during normal operation.
+
+## Continuous monitoring across machines
+
+The optional `fleet.py` runs a small fixed camera group continuously. Each machine needs a copy of the package and access to the same private mounted directory. Use the same camera list and group size everywhere. The folder exchanges aggregate snapshots and calibration lines. Keep system clocks synchronized. Use only a trusted directory.
+
+For example, on a worker with a mounted directory named /Volumes/Atlas, first check a planned group without contacting any cameras.
+
+```sh
+python3 fleet.py /Volumes/Atlas --group 34 --size 2 --plan
+```
+
+Remove `--plan` to run the two Antapani channels. Stop a worker with Control-C. On the dashboard computer, stop the ordinary server first, then start the receiver.
+
+```sh
+python3 traffic.py --fleet-dir /Volumes/Atlas --workers 0 --open
+```
+
+Group IDs start at 0. With size 2, the 506 eligible streams span groups 0 through 252. Assign each group once. The dashboard receives worker status every few seconds, excludes expired snapshots and processes the selected camera locally for video preview. Each worker stores its segment history in its own group SQLite database. The dashboard CSV covers its own local database only. With zero background workers leave local rotation off.
+
+A one-channel worker and receiver were tested together. No citywide fleet was provisioned. Before expanding, confirm the provider's capacity for sustained access and measure network bandwidth, CPU usage and the number of video seconds processed per wall-clock minute. More workers than the hardware can sustain will skip footage. Continuous analysis remains subject to camera availability and source delay.
+
+## Sources
+
+- [Pelindung Kota Bandung](https://pelindung.bandung.go.id/) supplies the public listings, coordinates, streams and Antapani example. The directory is a snapshot in `site/dist/cameras.json`.
+- [OpenFreeMap](https://openfreemap.org/), [OpenMapTiles](https://openmaptiles.org/) and [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) supply the map through MapLibre GL JS. Leaflet supplies a 2D fallback. Third-party library and font notices are in `site/dist`.
+- [Ultralytics YOLO11n weights](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt) exported to ONNX with Ultralytics 8.4.245, input 640 × 640, opset 12, simplify disabled. [Upstream source](https://github.com/ultralytics/ultralytics). The Python detector and supporting code are supplied under the included AGPL-3.0 license. Third-party data, footage and libraries retain their own terms.

@@ -1,0 +1,13 @@
+*
+!*.py
+!riders.json
+!twowheel.json
+!calibration.json
+!server-lines.json
+!yolo11n.onnx
+!LICENSE
+!site/
+!site/dist/
+!site/dist/**
+site/.git
+site/.openai
