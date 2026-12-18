@@ -154,7 +154,7 @@ def worker(args):
     if args.gpu:
         import onnxruntime as ort
         ort.preload_dlls(directory="")
-    shared=t.Detector(provider='CUDAExecutionProvider' if args.gpu else 'CPUExecutionProvider',threads=args.threads)
+    shared=t.Detector(provider='CUDAExecutionProvider' if args.gpu else 'CPUExecutionProvider',threads=args.threads,profile=args.detector)
     print('Worker',args.group,ids,shared.session.get_providers(),flush=True)
     pool=[threading.Thread(target=sink.channel,args=(i,shared),daemon=True) for i in ids]
     for thread in pool:thread.start()
@@ -284,6 +284,7 @@ def main():
     p.add_argument('--bind',default='127.0.0.1')
     p.add_argument('--port',type=int,default=8787)
     p.add_argument('--origin')
+    p.add_argument('--detector',choices=t.DETECTORS,default='fast')
     p.add_argument('--gpu',action='store_true')
     p.add_argument('--threads',type=int,default=2,choices=range(1,65))
     a=p.parse_args()

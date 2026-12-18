@@ -1,8 +1,18 @@
 # Bandung Traffic Atlas
 
-## Small Linux VPS
+## Run the monitor
 
-For 2 GB RAM and 2 vCPUs, use the [single-worker setup](VPS.md). It offers rotation, priority junctions and economy mode, a ten-visit pilot and automatic startup with systemd. Coverage is sampled. Desktop defaults are unchanged.
+Run `.venv/bin/python traffic.py --open` from this folder with the dependencies installed, or double-click **Start Bandung.command** on macOS. The dashboard opens at [127.0.0.1:8765](http://127.0.0.1:8765/). The default database is `counts.sqlite`. To use the earlier sampler's history and calibration instead, stop any running monitor and use `.venv/bin/python traffic.py --database data/vps.sqlite --open` if that file exists. The two databases stay separate. Past completed samples remain available in History CSV. The live map only uses timestamped observations from the active monitor and its saved recent readings.
+
+On a small Linux VPS, see the [systemd setup](VPS.md). It runs the same program with one background slot and a selected camera.
+
+## Detector settings
+
+The desktop, VPS and Linux monitoring workers default to **fast**. The included `rect512.onnx` uses the trained YOLO11n weights with 512 × 384 input and a matching prediction grid. Images retain their aspect ratio. The original 640 × 640 detector is available with `--detector original`. Restart the process after changing the setting. Calibration lines and SQLite history are preserved. Training and historical benchmark commands retain their original defaults.
+
+On an Apple M1, one CPU thread processed the same 98 frames from the two bundled videos. Median detector time fell from 150.8 ms to 71.9 ms. Total detector CPU time fell from 15.17 to 7.38 seconds. This measures inference and preprocessing, excluding video download, decoding and tracking. On the 40-second Antapani test, the fast detector with its tuned classifier matched 44 of 53 reviewed crossings with 7 extras, compared with 33 matches and 2 extras using the original detector. Peak process memory on that test was 159 MiB for fast and 146 MiB for original. These figures vary with hardware, camera and scene. Lower resolution can lose distant motorcycles. Use the original option if false detections are more costly.
+
+Run `python speed_check.py` to compare detector speed on your machine. Use `python benchmark.py --detector fast` and `python benchmark.py --detector original` to compare reviewed crossings. To regenerate the rectangular model in a separate build environment with NumPy and onnx 1.17.0, run `python build_detector.py 512 384 rect512.onnx`. The build tool is optional at runtime.
 
 ## Local monitoring
 
@@ -12,7 +22,6 @@ One slot follows the selected camera and retries if it goes offline. The remaini
 
 - **Counting now** shows active feeds with a usable counting line. A valid count can be zero.
 - **Measured** counts cameras with a reading on the map: live, recent or held from an earlier turn. The volume indicator uses up to 45 seconds of analyzed video per feed. The congestion layer needs enough tracked movement to estimate a condition.
-- **Counting now** counts cameras analyzing video in their turn right now.
 - **On queue** counts cameras waiting for their next turn, including those showing a held reading. A missing measurement means unknown traffic. The activity panel also shows how many cameras are learning, offline or delayed.
 
 The live CCTV view is hidden by default. Use **Show live view** in the camera panel to watch it; the choice is remembered in the browser, and counting continues either way. The panel's × button closes it, and **Panel** on the map controls or choosing a camera opens it again.
@@ -20,7 +29,7 @@ The live CCTV view is hidden by default. Use **Show live view** in the camera pa
 
 Keep the Mac awake and the Python service running. Closing a browser tab leaves the service working. Video downloads and inference consume bandwidth and power, and the local history grows over time. To pause automatically about 25 seconds after the dashboard stops checking in, start with `python3 traffic.py --while-open --open`. Use `--workers 0` for a single camera or `--workers 1` for one background feed plus the selected camera.
 
-In All cameras mode, the general tracker uses optical flow between neural network detections, refreshing detections every two to five analysis frames depending on load. Fast or small vehicles may be missed. The accuracy figures below apply only to the separate Antapani model, which keeps its original detector cadence. For general views, choose Focus only to run detection on each analyzed frame starting with the next segment.
+In All cameras mode, the general tracker uses optical flow between neural network detections, refreshing detections every two to five analysis frames depending on load. On nearly static background views with zero detections, inference can wait up to two seconds. The motion check uses the last empty detection frame as its reference. Fast or small vehicles may be missed. The accuracy figures below apply only to the separate Antapani model, which keeps its original detector cadence. For general views, choose Focus only to run detection on each analyzed frame starting with the next segment.
 
 ## Server monitoring
 
@@ -28,13 +37,15 @@ For 24/7 monitoring on Linux, use the [server guide](SERVER.md). The server runs
 
 ## Congestion layer
 
-Select **Congestion** to see camera-based road conditions. Select **Volume** for crossings per minute. The road view uses a new motion estimator in `congestion.py`. It uses movement and queue persistence independently of vehicle counts. It does not provide measured speed or travel time.
+Select **Congestion** to see camera-based road conditions. Select **Volume** for crossings per minute. Solid road lines use the motion estimator in `congestion.py`. It uses movement and queue persistence independently of vehicle counts. It does not provide measured speed or travel time.
 
 The bundled local dashboard connects automatically. If Python disconnects, the dashboard clears live readings and retries. Choose **Saved samples** while disconnected to inspect the 18 December 2026 archive. Saved road samples have separate timestamps from the volume samples. The Antapani replay shows estimates for the recorded clip. Live readings expire 45 seconds after the estimated video timestamp. The estimate uses the segment request time, HTTP date information when available and the position in the clip. Provider buffering, missing dates and clock errors can hide additional delay.
 
+When a camera lacks a usable congestion estimate, the map uses volume after 12 seconds of counted video. It also switches if motion lags the count by at least 12 seconds, or if a fresh count replaces a motion reading older than 45 seconds. Dashed roads and numeric /min labels use the volume colors below. Solid lines return automatically when the motion estimate catches up. Historical readings stay faded. A high crossing rate alone cannot establish a queue.
+
 ### Reading the colors
 
-Green means moving, amber means slow, red means heavy queues, and dark red means predominantly stopped. Gray is unknown. The estimator compares center displacement to the size of each tracked vehicle near the counting line. It requires at least 7.5 seconds of footage, three tracks and 16 track observations. The rolling window is at most 18 seconds. Two or more nearly stationary vehicles in a frame count as evidence of a queue. Queue presence over 28% or 60% of frames is combined with stopped observations for heavy and stopped labels. Interrupted segments reset motion history. Antapani uses the first counting line. A temporarily red traffic signal, parking, perspective, partial coverage and tracking errors can affect the result. These are heuristic estimates and have not been validated against ground-truth vehicle speeds.
+On solid roads, green means moving, amber means slow, red means heavy queues, and dark red means predominantly stopped. Gray is unknown. The estimator compares center displacement to the size of each tracked vehicle near the counting line. It requires at least 7.5 seconds of footage, three tracks and 16 track observations. The rolling window is at most 18 seconds. Two or more nearly stationary vehicles in a frame count as evidence of a queue. Queue presence over 28% or 60% of frames is combined with stopped observations for heavy and stopped labels. Interrupted segments reset motion history. Antapani uses the first counting line. A temporarily red traffic signal, parking, perspective, partial coverage and tracking errors can affect the result. These are heuristic estimates and have not been validated against ground-truth vehicle speeds.
 
 `site/dist/road-links.json` contains 300 approximate links for 500 geolocated cameras. Each is a nearby named road centerline clipped to at most 132 metres. Matches use street names and proximity, or a single nearby major road. The links cannot verify which lane or direction the camera sees. Review them before operational use. The layer does not extrapolate across neighborhoods or unobserved junctions. For overlapping coverage, the selected camera is drawn on top. Camera views without a confident road association can show a condition on the panel only.
 
@@ -114,7 +125,21 @@ python -m unittest test_traffic test_calibration
 
 These commands use `training-features.npz` and `track-evidence.json` offline. The model uses NumPy arrays and JSON parameters. For a new survey, run `python survey.py --refresh` in a separate copy. This contacts the public sources, takes a second sample and retries quiet or transiently unavailable views. It uses several GB of temporary storage and replaces the baseline, weights, evidence and report. Temporary images and segments are removed on normal exit. Use only where authorized. Results vary with traffic and availability.
 
-## Antapani motorcycle benchmark
+## Fast rotation accuracy check
+
+Fast detection and rotation are the defaults for `python traffic.py`. The general tracker checks the actual intersection of a vehicle path and the counting line. This avoids counting a vehicle that passes beyond the endpoint and only later moves into the span of the line. When tracking loses a vehicle close to a counting line, a new detection can run earlier. Extra checks are limited to one per three seconds of analyzed video per segment.
+
+The specialized fast classifier in `riders-fast.json` applies only to the original Antapani 01 view. It uses the existing YOLO weights. The 60-second training clip supplied 174 candidate tracks. We tested settings on five time blocks within that clip before fitting the classifier on the full training clip. Train again with `python benchmark.py --detector fast --fit` and scikit-learn installed. This replaces only the fast classifier. Run `python benchmark.py --detector fast` to evaluate.
+
+| Antapani 01 two-wheelers | Matched | Extra | Missed | Precision | Recall | F1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fast before tuning | 40 | 6 | 13 | 87.0% | 75.5% | 80.8% |
+| Fast after tuning | 44 | 7 | 9 | 86.3% | 83.0% | 84.6% |
+| Fast after tuning with 16-second resets | 44 | 7 | 9 | 86.3% | 83.0% | 84.6% |
+
+The 40-second test recording has 53 reviewed two-wheeler crossings. Each prediction can match at most one event on the same line within 0.35 seconds. The reset replay clears tracking at 16 and 32 seconds and still analyzes the entire clip. Real rotation leaves unobserved gaps between visits. These results cover one camera in daylight. They do not estimate citywide accuracy or validate other vehicle classes or congestion labels. The 51 predicted crossings include seven unmatched events, so the small difference in totals hides individual mistakes.
+
+## Antapani motorcycle benchmark with the original detector
 
 The camera-specific classifier runs on Fly Over Antapani 01. Search for Antapani and connect Python to see it. A yellow line covers the far side and a white line covers the near side. A green circle indicates an accepted two-wheeler crossing. Boxes show individual detections, so a weak detection confirmed by motion can yield a crossing without a visible box. Other views use the general Bandung classifier. The original model weights are unchanged.
 

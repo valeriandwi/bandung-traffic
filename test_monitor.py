@@ -31,7 +31,7 @@ class Check(unittest.TestCase):
                 for i in ids:t.custom[i]=[.24,.2,.72,.87]
                 sink=m.Sink(path,12,ids)
                 hub=m.Hub(path,2)
-                model=t.Detector(threads=2)
+                model=t.Detector(threads=2,profile='fast')
                 lock=threading.Barrier(2)
                 clip=(t.ROOT/'antapani-test.mp4').read_bytes()
                 errors=[]

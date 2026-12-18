@@ -111,12 +111,18 @@ def learner(i,gate=None):
     tracker.window0=1+max((r[4] for r in rows if isinstance(r[4],int)),default=-1)
     return tracker
 
+DETECTORS={'original':('yolo11n.onnx',640,640),'fast':('rect512.onnx',512,384)}
+
 class Detector:
-    def __init__(self,shared=None,provider='CPUExecutionProvider',threads=3):
+    def __init__(self,shared=None,provider='CPUExecutionProvider',threads=3,profile='original'):
+        self.buffer=None
+        self.profile=shared.profile if shared is not None else profile
         if shared is not None:
             self.session,self.key=shared.session,shared.key
+            self.width,self.height=shared.width,shared.height
             return
-        model=str(ROOT/'yolo11n.onnx')
+        filename,self.width,self.height=DETECTORS[self.profile]
+        model=str(ROOT/filename)
         self.session=None
         try:
             import onnxruntime as ort
@@ -125,27 +131,39 @@ class Detector:
             opts.add_session_config_entry('session.intra_op.allow_spinning','0')
             self.session=ort.InferenceSession(model,sess_options=opts,providers=[provider])
             if self.session.get_providers()[0]!=provider:raise RuntimeError('Requested inference provider unavailable')
-            self.key=self.session.get_inputs()[0].name
+            model_input=self.session.get_inputs()[0]
+            if model_input.shape!=[1,3,self.height,self.width]:
+                raise ValueError(f'Incorrect input size for {filename}')
+            self.key=model_input.name
         except ImportError:
             self.net=cv2.dnn.readNetFromONNX(model)
     def __call__(self,frame):
         h,w=frame.shape[:2]
-        factor=640/max(h,w)
-        thumb=cv2.resize(frame,(round(w*factor),round(h*factor)))
-        square=np.full((640,640,3),114,np.uint8)
-        dh,dw=thumb.shape[:2]
-        square[:dh,:dw]=thumb
-        blob=cv2.dnn.blobFromImage(square,1/255.,swapRB=True)
+        factor=min(self.width/w,self.height/h)
+        dw,dh=max(1,round(w*factor)),max(1,round(h*factor))
+        # Each detector owns its buffers even when threads share a session.
+        if self.buffer is None:
+            self.buffer=np.empty((self.height,self.width,3),np.uint8)
+            self.blob=np.empty((1,3,self.height,self.width),np.float32)
+            self.last_size=None
+        if self.last_size!=(dw,dh):
+            self.buffer.fill(114)
+            self.last_size=(dw,dh)
+        cv2.resize(frame,(dw,dh),dst=self.buffer[:dh,:dw])
+        blob=self.blob
+        np.multiply(self.buffer[:,:,::-1].transpose(2,0,1),np.float32(1/255.),out=blob[0])
         if self.session:
             rows=self.session.run(None,{self.key:blob})[0][0].T
         else:
             self.net.setInput(blob)
             rows=self.net.forward()[0].T
-        proposals=rows[rows[:,4:].max(axis=1)>.04]
+        # Reject background anchors before gathering the class vectors.
+        confidence=rows[:,4:].max(axis=1)
+        proposals=rows[confidence>.04]
         self.raw=np.column_stack([proposals[:,:4],proposals[:,4:].argmax(axis=1),
             proposals[:,4:].max(axis=1),proposals[:,[4,5,6,7,9,11]]]).astype(float)
         self.raw[:,:4]*=[640/dw,480/dh,640/dw,480/dh]
-        rows=rows[rows[:,4:].max(axis=1)>.19]
+        rows=rows[confidence>.19]
         if not len(rows):return []
         cat=rows[:,4:].argmax(axis=1)
         scores=rows[:,4:].max(axis=1)
@@ -173,15 +191,21 @@ class Counter:
         self.evidence=[]
         self.window0=0
         self.counts=[0]*8
+    def near_gate(self,box):
+        x,y,w,h=box[:4]
+        dx,dy=x-self.start[0],y-self.start[1]
+        distance=abs(dx*self.normal[0]+dy*self.normal[1])
+        along=(dx*self.axis[0]+dy*self.axis[1])/self.length
+        return distance<=max(.035,.5*max(w,h)) and -.02<=along<=self.length+.02
     def step(self,now,hits):
         tracks=self.tracks=[a for a in self.tracks if now-a['time']<.7]
         score=np.zeros((len(tracks),len(hits)))
         for i,a in enumerate(tracks):
             delta=now-a['time']
-            pred=a['p']+delta*a['v']
+            px,py=a['p']+delta*a['v']
             for j,(x,y,w,h,k,p) in enumerate(hits):
                 size=abs(math.log(w/a['w']))+abs(math.log(h/a['h']))
-                score[i,j]=np.linalg.norm(pred-[x,y])/(.024+delta*.21+.12*w)+size*.26+.42*((k==0)!=(a['k']==0))
+                score[i,j]=math.hypot(px-x,py-y)/(.024+delta*.21+.12*w)+size*.26+.42*((k==0)!=(a['k']==0))
         matched={j:tracks[i] for i,j in zip(*linear_sum_assignment(np.minimum(score,1.32))) if score[i,j]<1.32}
         for j,(x,y,w,h,k,p) in enumerate(hits):
             pos=np.array([x,y])
@@ -189,7 +213,7 @@ class Counter:
             side=1 if d>.006 else -1 if d<-.006 else 0
             if j not in matched:
                 votes=np.zeros(4);votes[k]=p
-                tracks.append(dict(p=pos,v=np.zeros(2),w=w,h=h,k=k,time=now,side=side,votes=votes,n=1,origin=pos,done=False,path=[pos],start_time=now))
+                tracks.append(dict(p=pos,v=np.zeros(2),w=w,h=h,k=k,time=now,side=side,anchor=pos,anchor_time=now,pending=None,votes=votes,n=1,origin=pos,done=False,path=[pos],start_time=now))
                 continue
             a=matched[j]
             a['votes'][k]+=p
@@ -204,18 +228,33 @@ class Counter:
                         else:
                             a['sample']=len(self.evidence)
                             self.evidence.append(row)
-            if not a['side']:a['side']=side
-            if side*a['side']<0 and not a['done'] and a['n']>=3 and np.linalg.norm(pos-a['origin'])>.022:
-                if 0<np.dot(pos-self.start,self.axis)<self.length**2:
-                    index=(0 if side>0 else 4)+int(a['votes'].argmax())
-                    self.counts[index]+=1
-                    if hasattr(self,'record'):self.record(index,now)
+            if a['done'] or not side:continue
+            # Intersect the trajectory with the finite gate. Confirmation may
+            # occur after a vehicle has already passed one of its endpoints.
+            if side*a['side']<0:
+                prev=a['anchor']
+                before=np.dot(prev-self.start,self.normal)
+                fraction=before/(before-d)
+                point=prev+fraction*(pos-prev)
+                along=np.dot(point-self.start,self.axis)
+                returned=a['pending'] is not None
+                a['pending']=None
+                if not returned and 0<along<self.length**2:
+                    when=a['anchor_time']+fraction*(now-a['anchor_time'])
+                    a['pending']=(side,when)
+            a.update(side=side,anchor=pos,anchor_time=now)
+            if a['pending'] and a['n']>=3 and np.linalg.norm(pos-a['origin'])>.022:
+                crossed,when=a['pending']
+                index=(0 if crossed>0 else 4)+int(a['votes'].argmax())
+                self.counts[index]+=1
+                if hasattr(self,'record'):self.record(index,when)
                 a['done']=True
 
 class Antapani:
     """The camera-specific model replaces two-wheeler counts only."""
-    def __init__(self):
-        self.riders=riders.RiderModel(json.loads((ROOT/'riders.json').read_text()))
+    def __init__(self,detector='original'):
+        filename='riders-fast.json' if detector=='fast' else 'riders.json'
+        self.riders=riders.RiderModel(json.loads((ROOT/filename).read_text()))
         self.gates=[Counter(np.array(g)/[640,480,640,480]) for g in riders.LINES]
         self.counts=[0]*8
         self.flash=[]
@@ -273,7 +312,7 @@ def segments(i,mode,model,external=None,sink=None):
         return active() and ((i==selected) if mode=='focus' else (rotating and i!=selected))
     calibrated=profile=='antapani-v2'
     learning=profile=='learning'
-    tracker=Antapani() if calibrated else learner(i,gate) if learning else Counter(gate or DEFAULT)
+    tracker=Antapani(getattr(model,'profile','original')) if calibrated else learner(i,gate) if learning else Counter(gate or DEFAULT)
     motion=congestion.Movement()
     window=live.Window()
     candidate=None
@@ -291,7 +330,7 @@ def segments(i,mode,model,external=None,sink=None):
         gap=0 if last is None else max(0,seq-last-1)
         if last is not None and (seq!=last+1 or time.time()-previous_end>live.FRESH):
             if mode=='parallel':
-                tracker=Antapani() if calibrated else learner(i,gate) if learning else Counter(gate or DEFAULT)
+                tracker=Antapani(getattr(model,'profile','original')) if calibrated else learner(i,gate) if learning else Counter(gate or DEFAULT)
                 elapsed=0.
                 last_fit=0
             window=live.Window(tracker.counts)
@@ -304,7 +343,7 @@ def segments(i,mode,model,external=None,sink=None):
         prev=elapsed
         with tempfile.NamedTemporaryFile(suffix='.ts') as f:
             source_clock.end=time.time()
-            payload=fetch(url,(16 if mode=='vps' else 32)*1024*1024)
+            payload=fetch(url,32*1024*1024)
             previous_end=source_clock.end
             if time.time()-previous_end>live.FRESH:raise ValueError('Delayed segment')
             if not wanted():return
@@ -318,24 +357,14 @@ def segments(i,mode,model,external=None,sink=None):
             fps=cap.get(cv2.CAP_PROP_FPS)
             if not 1<=fps<=100:fps=25.
             duration=cap.get(cv2.CAP_PROP_FRAME_COUNT)/fps
-            bounded=mode=='vps'
-            if bounded and not 0<duration<120:
-                cap.release()
-                raise ValueError('Unknown or excessive segment duration')
             if not 0<duration<120:duration=0.
-            rate=6 if calibrated or mode=='focus' else (4 if bounded else 5)
+            rate=6 if calibrated or mode=='focus' else 5
             n=decoded=last_sample=0
-            fast_mode=bounded or (mode in ('focus','parallel') and rotating and slots>1)
+            fast_mode=mode in ('focus','parallel') and rotating and slots>1
             fast=live.Interframe() if not calibrated and fast_mode else None
             started=time.monotonic()
             try:
-                if bounded:
-                    # Skip the start of long clips without allocating images or doing inference.
-                    skip=max(0,int((duration-sink.seconds)*fps))
-                    duration-=skip/fps
-                    for _ in range(skip):
-                        if not wanted() or not cap.grab():break
-                while wanted() and (not bounded or n<int(sink.seconds*fps)) and cap.grab():
+                while wanted() and cap.grab():
                     n+=1
                     elapsed=prev+n/fps
                     if n>1 and int((n-1)*rate/fps)==int((n-2)*rate/fps):continue
@@ -346,7 +375,7 @@ def segments(i,mode,model,external=None,sink=None):
                     source_time=previous_end-max(0,duration-n/fps)
                     if time.time()-previous_end>live.FRESH:raise ValueError('Decode falling behind')
                     decoded+=1
-                    hits=fast.step(model,verifier,frame,rate,mode=='focus') if fast else model(frame)
+                    hits=fast.step(model,verifier,frame,rate,mode=='focus',None if learning else tracker.near_gate) if fast else model(frame)
                     if calibrated:tracker.step(elapsed,hits,model.raw)
                     else:
                         if fast is None and verifier is not None:verifier.add(frame,model.raw,hits)
@@ -396,14 +425,13 @@ def segments(i,mode,model,external=None,sink=None):
                 tracker.tracks.clear()
                 tracker.evidence=tracker.evidence[-50:]
             keep(i,tracker.evidence)
-            if mode in ('rotation','vps'):break
+            if mode=='rotation':break
             if mode=='parallel':yield .2
             continue
         if sink:
             if elapsed>prev and wanted():
                 actual=[[x/640,y/480,u/640,v/480] for x,y,u,v in riders.LINES] if calibrated else gate
                 sink.commit(i,actual,round(elapsed-prev,3),[v-u for v,u in zip(tracker.counts,before)],gap,decoded)
-            if mode=='vps':break
             continue
         if elapsed>prev:
             with db() as con:
@@ -412,8 +440,7 @@ def segments(i,mode,model,external=None,sink=None):
         if mode=='rotation':break
         if mode=='parallel':yield .2
 
-def worker(mode):
-    model=Detector(threads=2)
+def worker(mode,model):
     while True:
         if not active():
             time.sleep(.5);continue
@@ -507,7 +534,7 @@ class Handler(BaseHTTPRequestHandler):
                 for i in direct_ids if scope=='all' else ([selected] if n else []):
                     rows.setdefault(i,dict(status='queued',mode='parallel'))
                 report=live.coverage(rows,len(direct_ids),min(n,slots+sum(v.get('mode')=='fleet' for v in rows.values())),scope,n)
-                report.update(continuous=continuous,tasks=len(pool.jobs) if pool else 0,limit=slots,rotation=pool.rotation.report() if pool else None)
+                report.update(detector=self.server.detector,continuous=continuous,tasks=len(pool.jobs) if pool else 0,limit=slots,rotation=pool.rotation.report() if pool else None)
                 out=json.dumps(dict(selected=selected,rotate=rotating,paused=paused,states=rows,lines=custom,
                     auto={k:[v["support"],v.get("repeat",0)] for k,v in automatic.items()},
                     coverage=report,verifier=verifier is not None,relearn=True,version=2,directory=len(CAM))).encode()
@@ -537,8 +564,10 @@ def saver():
         except Exception as ex:print('Could not save readings:',ex,flush=True)
 
 def main():
-    global rotating,selected,continuous,slots,pool,fleet_mode
+    global rotating,selected,continuous,slots,pool,fleet_mode,history
     ap=argparse.ArgumentParser()
+    ap.add_argument('--database',type=Path,default=history,help='SQLite history and calibration file (default: counts.sqlite in this folder)')
+    ap.add_argument('--detector',choices=DETECTORS,default='fast',help='Image size for vehicle detection')
     ap.add_argument('--open',action='store_true')
     ap.add_argument('--workers',type=int,help='Background decoder slots. Default uses CPU and memory capacity. Zero selects preview only.')
     ap.add_argument('--while-open',action='store_true',help='Pause after 25 seconds without a connected dashboard')
@@ -546,6 +575,7 @@ def main():
     ap.add_argument('--camera',type=int,default=68,help='Initial camera index')
     opts=ap.parse_args()
     if not 0<=opts.camera<len(CAM) or CAM[opts.camera].get('external'):ap.error('Select a direct camera')
+    history=opts.database
     selected=opts.camera
     if opts.workers is not None and not 0<=opts.workers<len(direct_ids):ap.error('Invalid background slot count')
     slots=live.capacity(len(direct_ids),opts.workers)
@@ -554,17 +584,19 @@ def main():
     rotating=slots>1
     continuous=not opts.while_open
     cv2.setNumThreads(1)
-    if not (ROOT/'yolo11n.onnx').is_file():raise SystemExit('Missing yolo11n.onnx. Use the included package.')
+    model=Detector(threads=1 if rotating else 2,profile=opts.detector)
     init()
     server=ThreadingHTTPServer(('127.0.0.1',PORT),Handler)
+    server.detector=model.profile
     if opts.fleet_dir:
         from fleet import receive
         threading.Thread(target=receive,args=(opts.fleet_dir,globals()),daemon=True).start()
     print('Bandung Traffic',LOCAL,flush=True)
     print('Monitoring continues until paused or stopped.' if continuous else 'Monitoring only with an open dashboard.',flush=True)
-    threading.Thread(target=worker,args=('focus',),daemon=True).start()
+    threading.Thread(target=worker,args=('focus',model),daemon=True).start()
     if rotating:
         pool=live.CameraPool(globals(),slots-1)
+        pool.model=model
         threading.Thread(target=pool.start,name='camera-pool',daemon=True).start()
         print('Full directory mode',len(direct_ids),'eligible cameras,',slots,'parallel slots',flush=True)
     threading.Thread(target=saver,name='saver',daemon=True).start()

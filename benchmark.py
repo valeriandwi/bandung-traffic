@@ -32,27 +32,37 @@ def frames(model,split):
 def train(model):
     from sklearn.linear_model import LogisticRegression
     from sklearn.preprocessing import StandardScaler
-    tracker=riders.Tracks()
+    fast=model.profile=='fast'
+    tracker=riders.Tracks(1.75 if fast else 1.36)
     ev=[]
     for t,_,raw in frames(model,'train'):ev.extend(tracker.step(t,riders.candidates(raw,False,.045)))
     x=np.array([r[3] for r in ev])
     y=assign(ev,labels('train'))
     scale=StandardScaler()
-    clf=LogisticRegression(C=.08,max_iter=500).fit(scale.fit_transform(x),y)
+    clf=LogisticRegression(C=.2 if fast else .08,max_iter=500).fit(scale.fit_transform(x),y)
     w=clf.coef_[0]/scale.scale_
     data=dict(weights=w.tolist(),intercept=float(clf.intercept_[0]-w@scale.mean_),threshold=.45)
-    (ROOT/'riders.json').write_text(json.dumps(data,indent=2))
+    if fast:data.update(threshold=.5,match_limit=1.75)
+    filename='riders-fast.json' if fast else 'riders.json'
+    (ROOT/filename).write_text(json.dumps(data,indent=2))
     print('Training candidates',len(y),'matched',int(y.sum()),flush=True)
 
 def evaluate(model):
     old,new=[],[]
-    tracker=Antapani()
+    tracker=Antapani(model.profile)
+    visits=Antapani(model.profile)
+    segmented=[]
+    previous_visit=0
     for j,c in enumerate(tracker.gates):
         c.record=lambda k,t,j=j: old.append((j==0,t)) if k in (0,4) else None
     for t,hits,raw in frames(model,'test'):
         new.extend(tracker.step(t,hits,raw))
+        if int(t//16)!=previous_visit:
+            previous_visit=int(t//16)
+            visits.clear()
+        segmented.extend(visits.step(t,hits,raw))
     truth=labels('test')
-    for key,events in [('baseline',old),('enhanced',new)]:
+    for key,events in [('baseline',old),('enhanced',new),('16s resets',segmented)]:
         for side in [True,False,None]:
             filt=lambda a:[r for r in a if side is None or r[0]==side]
             ev,ref=filt(events),filt(truth)
@@ -62,7 +72,8 @@ def evaluate(model):
 if __name__=='__main__':
     ap=argparse.ArgumentParser()
     ap.add_argument('--fit',action='store_true')
+    ap.add_argument('--detector',choices=('original','fast'),default='original')
     args=ap.parse_args()
-    model=Detector()
+    model=Detector(threads=1,profile=args.detector)
     if args.fit:train(model)
     evaluate(model)
