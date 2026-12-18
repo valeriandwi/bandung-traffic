@@ -15,12 +15,6 @@ SUMS=','.join('sum('+x+')' for x in COLUMNS)
 def group(number,width):
     return DIRECT[number*width:(number+1)*width]
 
-def direction(values,seconds):
-    a,b=sum(values[:4]),sum(values[4:])
-    if min(a,b)>=3:return 'two-way observed'
-    if min(a,b)==0 and max(a,b)>=10 and seconds>=30:return 'A only' if a else 'B only'
-    return 'uncertain'
-
 def atomic(path,blob):
     tmp=path.with_name('.'+path.name+'.'+str(os.getpid())+'-'+str(threading.get_ident()))
     tmp.write_bytes(blob)
@@ -100,7 +94,7 @@ class Sink:
                 rows=[]
                 for i,h,gate,seconds,gaps,*counts in db.execute(hourly,(int(today.timestamp())-86400,)):
                     hour=dt.datetime.fromtimestamp(h*3600,t.WIB).isoformat()
-                    rows.append([hour,i,t.CAM[i]['cctv_name'],gate,round(seconds,2),gaps,*counts,direction(counts,seconds)])
+                    rows.append([hour,i,t.CAM[i]['cctv_name'],gate,round(seconds,2),gaps,*counts])
                 save(self.folder/f'hours-{self.number}.json',dict(directory=DIGEST,rows=rows))
                 self.last_export=now
         for i,r in states.items():
@@ -222,13 +216,13 @@ class Hub:
     def history(self):
         stream=io.StringIO()
         writer=csv.writer(stream)
-        writer.writerow(['processed_hour_WIB','camera','name','line','video_seconds','skipped_sequences',*COLUMNS,'observed_direction'])
+        writer.writerow(['processed_hour_WIB','camera','name','line','video_seconds','skipped_sequences',*COLUMNS])
         since=dt.datetime.now(t.WIB).date()-dt.timedelta(days=1)
         for n in self.groups:
             data=load(self.folder/f'hours-{n}.json')
             if data.get('directory')==DIGEST:
                 for row in data['rows']:
-                    if row[0][:10]>=str(since) and row[1] in group(n,self.width):writer.writerow(row)
+                    if row[0][:10]>=str(since) and row[1] in group(n,self.width):writer.writerow(row[:6+len(COLUMNS)])
         return stream.getvalue().encode()
 
 class Handler(t.Handler):
