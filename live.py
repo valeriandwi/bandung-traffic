@@ -42,6 +42,12 @@ def holdable(row,now):
     if row.get('windowCounts',row.get('counts')) is None:return False
     return -10<=now-ts<=HOLD
 
+def carry_road(old,now):
+    """The previous congestion estimate, kept until this camera's video gives a new one."""
+    road=(old or {}).get('road')
+    if not road or old.get('status') in ('unavailable','delayed'):return None
+    return road if -10<=now-road.get('observed',-1e18)<=HOLD else None
+
 class Window:
     """Frame deltas by video time, independent of a channel's lifetime tally."""
     def __init__(self,before=None):
@@ -78,7 +84,6 @@ def clean(states,now=None):
         elif not fresh(v,now) and v.get('status') in ('recent','held') and holdable(v,now):
             v['status']='held'
             v['age']=round(now-v['sourceTime'])
-            v.pop('road',None)
         elif not fresh(v,now) and v.get('status') in ('recent','sampled','held'):
             v={'status':'queued','mode':r.get('mode')}
         elif not fresh(v,now):
@@ -86,7 +91,10 @@ def clean(states,now=None):
         if 'windowSeconds' in v:
             v['seconds']=v.pop('windowSeconds')
             v['counts']=v.pop('windowCounts',None)
-        if v.get('road') and not -10<=now-v['road'].get('observed',0)<=FRESH:v.pop('road',None)
+        if v.get('road'):
+            age=now-v['road'].get('observed',0)
+            if not -10<=age<=HOLD:v.pop('road',None)
+            elif age>FRESH:v['road']={**v['road'],'held':True,'age':round(age)}
         out[i]=v
     return out
 
@@ -105,7 +113,8 @@ def coverage(states,eligible,capacity,scope='all',enabled=None):
         queued=max(0,enabled-len(active)-waiting-offline-delayed),
         freshCounts=sum(r.get('counts') is not None and r.get('status')!='held' for r in rows),
         held=status('held'),
-        freshRoads=sum(bool(r.get('road')) for r in rows),ttl=FRESH,now=time.time())
+        freshRoads=sum(bool(r.get('road')) and not r['road'].get('held') for r in rows),
+        heldRoads=sum(bool(r.get('road')) and bool(r['road'].get('held')) for r in rows),ttl=FRESH,now=time.time())
 
 class Rotation:
     """Ring schedule for the background slots. One pass visits every eligible camera once.

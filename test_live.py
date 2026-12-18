@@ -18,7 +18,7 @@ class AllFeeds(unittest.TestCase):
             4:dict(status='sampling',sourceTime=92,counts=[4]*8),
             5:dict(status='unavailable',counts=[2]*8)}
         out=live.clean(data,150)
-        self.assertTrue('road' not in out[0] and 1 not in out and 'counts' not in out[5])
+        self.assertTrue(out[0]['road']['held'] and 1 not in out and 'counts' not in out[5])
         self.assertEqual(out[4]['status'],'delayed')
         held=live.clean(data,200)[3]
         self.assertEqual((held['status'],held['age'],held['counts']),('held',88,[2]*8))
@@ -147,7 +147,7 @@ class AllFeeds(unittest.TestCase):
             1:dict(status='recent',sourceTime=100,windowSeconds=14,windowCounts=None,profile='learning'),
             2:dict(status='unavailable',message='HTTP 404')}
         out=live.clean(data,700)
-        self.assertEqual(out[0],dict(status='held',sourceTime=100,age=600,seconds=14,counts=[3]*8))
+        self.assertEqual(out[0],dict(status='held',sourceTime=100,age=600,seconds=14,counts=[3]*8,road={'observed':100,'held':True,'age':600}))
         self.assertEqual(out[1]['status'],'queued')
         self.assertEqual(out[2]['status'],'unavailable')
         info=live.coverage(out,506,4)
@@ -163,6 +163,20 @@ class AllFeeds(unittest.TestCase):
         pool.step(0,None)
         self.assertEqual(seen,['recent'])
         pool.workers.shutdown()
+    def test_congestion_held_between_turns(self):
+        jam={'level':'heavy','observed':100,'seconds':12,'tracks':5}
+        self.assertEqual(live.carry_road({'status':'recent','road':jam},700),jam)
+        self.assertIsNone(live.carry_road({'status':'recent','road':jam},100+live.HOLD+1))
+        self.assertIsNone(live.carry_road({'status':'unavailable','road':jam},700))
+        self.assertIsNone(live.carry_road(None,700))
+        # A fresh count with the last turn's congestion keeps the estimate, marked with its age.
+        out=live.clean({0:dict(status='sampling',sourceTime=695,windowSeconds=4,windowCounts=[1]*8,road=jam)},700)
+        self.assertEqual(out[0]['road'],{**jam,'held':True,'age':600})
+        out=live.clean({0:dict(status='sampling',sourceTime=699,windowSeconds=9,windowCounts=[1]*8,road={**jam,'observed':698})},700)
+        self.assertNotIn('held',out[0]['road'])
+        info=live.coverage(live.clean({0:dict(status='recent',sourceTime=100,windowSeconds=14,windowCounts=[1]*8,road=jam)},700),506,4)
+        self.assertEqual((info['freshRoads'],info['heldRoads']),(0,1))
+        self.assertIsNone(live.clean({0:dict(status='recent',sourceTime=100,windowSeconds=14,windowCounts=[1]*8,road=jam)},100+live.HOLD+1)[0].get('road'))
     def test_turn_gathers_enough_video_for_a_rate(self):
         segments=[]
         env={**vars(t),'selected':68,'rotating':True,'active':lambda:True,'state':{},'assignments':{}}

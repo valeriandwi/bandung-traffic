@@ -302,6 +302,8 @@ def segments(i,mode,model,external=None,sink=None):
                     if not learning:
                         road=motion.step(elapsed,tracker.gates[0] if calibrated else tracker,frame)
                         if road:road={**road,'observed':round(source_time,2)}
+                        # Until this turn has enough tracks, keep the camera's last congestion estimate.
+                        else:road=live.carry_road(state.get(i),time.time())
                     if mode=='focus' or (sink and sink.preview(i)):
                         frame=cv2.resize(frame,(720,round(720*frame.shape[0]/frame.shape[1])))
                         h,w=frame.shape[:2]
