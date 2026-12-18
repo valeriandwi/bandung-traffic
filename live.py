@@ -159,6 +159,12 @@ class Rotation:
             self.seen[i]=now
             return i
         return None
+    def restore(self,failures):
+        """Failure counts saved before a restart. A feed that was down keeps sitting out."""
+        for i,n in failures.items():
+            if i in self.order and n>0:
+                self.failures[i]=n
+                self.rest[i]=self.passes+min(2**(n-1),self.PROBE)
     def done(self,i,ok,delay=0):
         self.busy.discard(i)
         if ok:
@@ -193,6 +199,7 @@ class CameraPool:
         self.contexts={}
         self.ended={}
         self.rotation=Rotation(self.order())
+        self.rotation.restore(env.get('backoff') or {})
         self.turn_seconds=TURN_SECONDS
         self.stop=threading.Event()
     def __call__(self,frame):
