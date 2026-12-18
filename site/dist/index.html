@@ -15,7 +15,7 @@
 <div class="flowfilter" role="group" aria-label="Observed traffic direction"><button class="on" data-flow="all">All traffic</button><button data-flow="one">One-way</button><button data-flow="two">Two-way</button></div>
 <div class="dropdown" hidden><div class="row"><strong id="found"></strong><button id="done">Close</button></div><div id="filters"><button data-f="all" class="on">All</button><button data-f="saved">Saved</button><button data-f="auto">Auto lines</button><button data-f="learning">Learning</button><button data-f="measured">Measured</button><button data-f="counting">Counting now</button><button data-f="queued">On queue</button><button data-f="failed">Failed</button></div><div id="list"></div><small>500 mapped · 23 directory only</small></div>
 </div>
-<div class="nav"><button id="city">City view</button><button id="locate" title="Center on camera" aria-label="Center on camera"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg></button><button id="tilt" class="on">3D</button><button id="plus" aria-label="Zoom in">+</button><button id="minus" aria-label="Zoom out">−</button></div>
+<div class="nav"><button id="city">City view</button><button id="locate" title="Center on camera" aria-label="Center on camera"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg></button><button id="tilt" class="on">3D</button><button id="plus" aria-label="Zoom in">+</button><button id="minus" aria-label="Zoom out">−</button><button id="openPanel" hidden title="Open camera panel">Panel</button></div>
 <section class="key" aria-label="CCTV traffic layers">
 <div class="keyTitle"><div class="modeSwitch" role="group" aria-label="Traffic layer"><button data-layer="roads" class="on" aria-pressed="true">Congestion</button><button data-layer="volume" aria-pressed="false">Volume</button></div><button id="tagToggle" aria-pressed="true">Labels on</button></div>
 <div id="roadLegend" class="swatches"><span><i></i>Moving</span><span><i></i>Slow</span><span><i></i>Heavy</span><span><i></i>Stopped</span></div>
@@ -25,6 +25,7 @@
 <div class="keySource"><span id="samplePeriod"></span><span id="coverage"></span></div>
 </section>
 <aside>
+<button id="closePanel" class="panelClose" title="Close panel" aria-label="Close panel">×</button>
 <section id="network" aria-label="Camera activity">
  <div class="networkTop"><strong id="scope">Connecting</strong><button id="pauseMonitoring" hidden>Pause</button><button id="browseSaved" hidden>Saved samples</button></div>
  <div id="networkStats"><div><button data-directory="measured" title="Cameras with a live or last reading on the map"><b id="recent">—</b>Measured</button></div><div><button data-directory="counting" title="Cameras analyzing video in their turn right now"><b id="counting">—</b>Counting now</button></div><div><button data-directory="queued" title="Cameras waiting for their next turn"><b id="pending">—</b>On queue</button></div></div>
@@ -33,6 +34,7 @@
 <div class="row"><label id="agency"></label><button id="save" title="Save camera" aria-label="Save camera">☆</button></div>
 <h1 id="name">Fly Over Antapani 01</h1>
 <div class="row meta"><span id="coords"></span><button id="center">Locate</button></div>
+<button id="liveToggle" class="liveToggle" aria-expanded="false">Show live view</button>
 <div id="picture"><iframe id="viewer" hidden title="Cimahi Smart City player" referrerpolicy="no-referrer" allow="autoplay; fullscreen" sandbox="allow-scripts allow-same-origin" allowfullscreen></iframe>
 <video hidden playsinline muted controls preload="metadata" src="antapani.mp4" poster="poster.jpg"></video><img id="feed" alt="Latest local vehicle detections" hidden>
 <svg id="gate" hidden viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
@@ -75,7 +77,7 @@
 <p><b>Learning</b> waits for several vehicles to move consistently. The detector fits a line once there is enough consistent movement. No crossings are recorded while it learns. Manual edits take priority. Use <b>Restore automatic line</b> to clear an edit.</p>
 <h3>Local vehicle detection</h3><p>Run <b>Start Bandung.command</b> in the downloaded package, then use the local dashboard or connect here. Allow local network access if your browser asks. No AI key is required.</p>
 <p>All cameras starts automatically. The local service assigns every direct feed a monitoring task and shares the available processing capacity. Measured counts cameras with a reading on the map, live or held from their last turn. Counting now shows cameras analyzing video in their turn right now. On queue counts cameras waiting for their next turn. A camera learning its line has no count yet. Use Pause to stop processing or Focus only for a single camera. Some locations have no road view. Missing streams, shadows, dense motorcycles and camera movement can affect the estimates.</p>
-<p>Use <b>Set line</b> across a lane to define the counting boundary. A follows the yellow arrow and B goes the other way. Edits restart counting. Counts reflect video time processed. Local history records completed segments, including short samples, with processing timestamps in WIB.</p>
+<p>The live view is hidden until you choose <b>Show live view</b>. Close the camera panel with ×, and open it again with <b>Panel</b> or by choosing a camera. Use <b>Set line</b> across a lane to define the counting boundary. A follows the yellow arrow and B goes the other way. Edits restart counting. Counts reflect video time processed. Local history records completed segments, including short samples, with processing timestamps in WIB.</p>
 <p>Saved samples opens the recorded 18 Dec 2026 data. Live mode hides old readings when the engine disconnects. The desktop service continues after closing this tab unless paused. The camera clock can lag behind the current time.</p>
 <button id="retry" class="on">Connect to Python</button> <a href="http://127.0.0.1:8765/" target="_blank" rel="noopener">Local dashboard</a><p id="feedback"></p></dialog>
 <script src="maplibre-gl.js"></script><script src="leaflet.js"></script><script src="leaflet.markercluster.js"></script><script src="atlas.js"></script><script src="app.js"></script>

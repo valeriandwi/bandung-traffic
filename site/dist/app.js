@@ -22,6 +22,16 @@ const modal=$('dialog');
 const clock=()=>text('#clock',new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Jakarta'})+' WIB');
 clock();setInterval(clock,1000);
 let flowFilter='all';
+// The live CCTV view stays hidden until asked for, and the choice is remembered.
+let showLive=localStorage.getItem('atlas-live-view')==='on';
+function setPanel(open){
+ $('aside').hidden=!open;hide('#openPanel',open);
+ document.body.classList.toggle('panelClosed',!open);
+ if(typeof scheduleTags==='function')scheduleTags();
+}
+$('#closePanel').onclick=()=>setPanel(false);
+$('#openPanel').onclick=()=>setPanel(true);
+$('#liveToggle').onclick=()=>{showLive=!showLive;localStorage.setItem('atlas-live-view',showLive?'on':'off');render()};
 function flow(counts,seconds){
  if(!counts)return 'unknown';
  const a=sum(counts.slice(0,4)),b=sum(counts.slice(4));
@@ -128,7 +138,7 @@ document.querySelectorAll('[data-directory]').forEach(button=>button.onclick=()=
 });
 $('#save').onclick=()=>{if(saved.has(id))saved.delete(id);else saved.add(id);localStorage.setItem('atlas-favorites',JSON.stringify([...saved]));render()};
 function choose(i){
- id=i;playbackSecond=-1;drawing=null;dropdown(false);$('#query').value='';$('#feed').removeAttribute('src');lastId=-1;
+ id=i;playbackSecond=-1;drawing=null;setPanel(true);dropdown(false);$('#query').value='';$('#feed').removeAttribute('src');lastId=-1;
  if(connected&&!server&&!cams[id].external)control({});
  refreshMap();center(i);render();$('aside').scrollTop=0;
 }
@@ -142,15 +152,17 @@ function render(){
  networkPanel();
  const cam=cams[id],ext=!!cam.external,viewer=$('#viewer');
  hide('#viewer',!ext);
- if(ext&&viewer.getAttribute('src')!==cam.source)viewer.src=cam.source;
- if(!ext&&viewer.hasAttribute('src'))viewer.removeAttribute('src');
+ if(ext&&showLive&&viewer.getAttribute('src')!==cam.source)viewer.src=cam.source;
+ if((!ext||!showLive)&&viewer.hasAttribute('src'))viewer.removeAttribute('src');
  text('#provider',cam.region==='Kota Bandung'?'Pelindung Bandung':cam.region+' · Open player');
  $('#provider').href=cam.source||'https://pelindung.bandung.go.id/';
  const r=reading(id),volume=trafficAt(id),sample=showSaved&&!server&&!connected&&id===68,live=connected&&r.status==='tracking'&&(r.mode==='focus'||r.mode==='server'),counts=r.counts;
  text('#agency',cams[id].dinas+'  /  CCTV');text('#name',title(id));text('#save',saved.has(id)?'★':'☆');
  text('#coords',mapped(id)?at(id).reverse().map(v=>v.toFixed(5)).join(', '):'Coordinates unavailable');
  hide('#center',!mapped(id));hide('video',!sample);if(!sample)$('video').pause();
- hide('#feed',!live||lastId!==id);hide('#blank',ext||sample||live&&lastId===id||(!connected&&!!r.archived));hide('#picture',!sample&&!connected&&!!r.archived);
+ hide('#feed',!live||lastId!==id);hide('#blank',ext||sample||live&&lastId===id||(!connected&&!!r.archived));hide('#picture',!showLive||!sample&&!connected&&!!r.archived);
+ if(!showLive)$('video').pause();
+ text('#liveToggle',showLive?'Hide live view':'Show live view');$('#liveToggle').setAttribute('aria-expanded',String(showLive));
  text('#blank',paused?'Monitoring paused':r.status==='delayed'?'Waiting for fresh video…':!connected?(server?'Connecting to monitoring service…':'Connect the Python service to analyze this camera.'):r.status==='unavailable'?'Stream unavailable · '+r.message+' · Retrying automatically':server&&!r.status?'Waiting for a server worker…':'Opening camera stream…');
  hide('#badge',!sample&&!live);text('#badge',sample?'REPLAY':server?'SERVER · DELAYED':'LIVE · DELAYED');
  text('#when',paused?'Monitoring paused':ext?'Provider player · No ML counts':sample?'18 Dec 2026 · 09:17:15 WIB':r.stamp?(volume.saved?'Saved ':'Processed ')+r.stamp.slice(0,10)+' · '+r.stamp.slice(11,19)+' WIB':connected?'Waiting for a segment':'Directory only');
@@ -227,7 +239,7 @@ async function status(first=false){
  }catch(e){if(!showSaved){retryAt=Date.now()+6000;lost()}}finally{connecting=false}
 }
 async function frame(){
- if(paused||!connected||busy||cams[id].external||states[id]?.status!=='tracking')return;
+ if(!showLive||paused||!connected||busy||cams[id].external||states[id]?.status!=='tracking')return;
  busy=true;const i=id;
  try{
  const blob=await (await call('/frame/'+i)).blob();
@@ -241,7 +253,7 @@ $('#rotate').onclick=async()=>{rotate=!rotate;await control({});await status()};
 $('#csv').onclick=async()=>{try{const r=connected?await call('/counts.csv'):await fetch('sample.csv');const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download=connected?(server?'Bandung-hourly.csv':'Bandung-history.csv'):'Antapani-counts.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}catch{lost()}};
 $('#relearn').onclick=async()=>{drawing=null;await control({relearn:true});await status()};
 $('#restore').onclick=async()=>{drawing=null;await control({reset:true});await status()};
-$('#draw').onclick=()=>{drawing=[];render()};$('#cancel').onclick=()=>{drawing=null;render()};
+$('#draw').onclick=()=>{drawing=[];if(!showLive){showLive=true;localStorage.setItem('atlas-live-view','on')}render()};$('#cancel').onclick=()=>{drawing=null;render()};
 $('#picture').onclick=async e=>{
  if(!drawing)return;let r=$('#picture').getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
  if(!drawing.length){drawing=[x,y];render();return}
