@@ -1,0 +1,504 @@
+"""Bandung live traffic. Local, CPU-only inference with OpenCV and YOLO11n.
+Run python3 traffic.py --open. See README.md for operating limits.
+"""
+import argparse, csv, datetime as dt, email.utils, io, json, math, os, re
+import sqlite3, tempfile, threading, time, webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit, urljoin
+import mimetypes
+import riders, regional, calibrate, twowheel, congestion, live
+import cv2
+import numpy as np
+import requests
+from scipy.optimize import linear_sum_assignment
+
+ROOT = Path(__file__).resolve().parent
+WEB = ROOT / 'site' / 'dist'
+CAM = json.loads((WEB/'cameras.json').read_text())
+PORT = 8765
+LOCAL = f'http://127.0.0.1:{PORT}'
+ORIGINS = {LOCAL, f'http://localhost:{PORT}', 'https://example.invalid'}
+WIB = dt.timezone(dt.timedelta(hours=7))
+DEFAULT = [.24,.20,.72,.87]
+LABEL = ['2W','Car','Truck','Bus']
+COCO = {1:0, 3:0, 2:1, 7:2, 5:3}
+cv2.setNumThreads(3)
+LOCK = threading.RLock()
+state = {}
+selected, rotating, heartbeat = 68, True, 0
+continuous,paused=False,False
+slots=1
+pool=None
+fleet_mode=False
+direct_ids=live.direct(CAM)
+source_clock=threading.local()
+custom, images, assignments = {}, {}, {}
+history = ROOT/'counts.sqlite'
+baseline=json.loads((ROOT/'calibration.json').read_text()) if (ROOT/'calibration.json').exists() else {}
+automatic={int(k):v for k,v in baseline.items() if v.get('gate') and CAM[int(k)]['id']==v['id']}
+verifier=twowheel.Verifier() if twowheel.FILE.exists() else None
+
+def profile_for(i):
+    if i in custom:return 'manual',custom[i]
+    if i==68:return 'antapani-v2',DEFAULT
+    if i in automatic:return 'auto',automatic[i]['gate']
+    return 'learning',None
+
+def db():
+    return sqlite3.connect(history,timeout=8)
+
+def init():
+    with db() as con:
+        con.execute('CREATE TABLE IF NOT EXISTS lines (id INTEGER PRIMARY KEY, pts TEXT)')
+        con.execute('CREATE TABLE IF NOT EXISTS counts (processed_wib TEXT, camera INTEGER, mode TEXT, seconds REAL, gate TEXT, a2w INT, acar INT, atruck INT, abus INT, b2w INT, bcar INT, btruck INT, bbus INT)')
+        con.execute('CREATE TABLE IF NOT EXISTS learned (camera_id TEXT PRIMARY KEY, details TEXT)')
+        saved={key:json.loads(v) for key,v in con.execute('SELECT * FROM learned')}
+        for i,c in enumerate(CAM):
+            if c['id'] in saved and i!=68:
+                value=saved[c['id']]
+                if value.get('gate'):automatic[i]=value
+                else:automatic.pop(i,None)
+        custom.update({i:json.loads(p) for i,p in con.execute('SELECT * FROM lines')})
+        for row in con.execute('SELECT * FROM counts WHERE rowid IN (SELECT max(rowid) FROM counts GROUP BY camera)'):
+            stamp,i,mode,seconds,line,*tally=row
+            state[i]=dict(status='sampled',stamp=stamp,seconds=seconds,counts=tally,mode=mode,gate=json.loads(line))
+
+class Detector:
+    def __init__(self,shared=None,provider='CPUExecutionProvider',threads=3):
+        if shared is not None:
+            self.session,self.key=shared.session,shared.key
+            return
+        model=str(ROOT/'yolo11n.onnx')
+        self.session=None
+        try:
+            import onnxruntime as ort
+            opts=ort.SessionOptions()
+            opts.intra_op_num_threads=threads
+            opts.add_session_config_entry('session.intra_op.allow_spinning','0')
+            self.session=ort.InferenceSession(model,sess_options=opts,providers=[provider])
+            if self.session.get_providers()[0]!=provider:raise RuntimeError('Requested inference provider unavailable')
+            self.key=self.session.get_inputs()[0].name
+        except ImportError:
+            self.net=cv2.dnn.readNetFromONNX(model)
+    def __call__(self,frame):
+        h,w=frame.shape[:2]
+        factor=640/max(h,w)
+        thumb=cv2.resize(frame,(round(w*factor),round(h*factor)))
+        square=np.full((640,640,3),114,np.uint8)
+        dh,dw=thumb.shape[:2]
+        square[:dh,:dw]=thumb
+        blob=cv2.dnn.blobFromImage(square,1/255.,swapRB=True)
+        if self.session:
+            rows=self.session.run(None,{self.key:blob})[0][0].T
+        else:
+            self.net.setInput(blob)
+            rows=self.net.forward()[0].T
+        proposals=rows[rows[:,4:].max(axis=1)>.04]
+        self.raw=np.column_stack([proposals[:,:4],proposals[:,4:].argmax(axis=1),
+            proposals[:,4:].max(axis=1),proposals[:,[4,5,6,7,9,11]]]).astype(float)
+        self.raw[:,:4]*=[640/dw,480/dh,640/dw,480/dh]
+        rows=rows[rows[:,4:].max(axis=1)>.19]
+        if not len(rows):return []
+        cat=rows[:,4:].argmax(axis=1)
+        scores=rows[:,4:].max(axis=1)
+        boxes=rows[:,:4].copy()
+        boxes[:,:2]-=boxes[:,2:]/2
+        hits=[]
+        for i in np.array(cv2.dnn.NMSBoxes(boxes.tolist(),scores.tolist(),.19,.48)).flatten():
+            if cat[i] not in COCO:continue
+            x,y,bw,bh=rows[i,:4]/[dw,dh,dw,dh]
+            if 0<x<1 and 0<y<1:
+                hits.append((x,y,bw,bh,COCO[cat[i]],float(scores[i])))
+        return hits
+
+class Counter:
+    """Match short vehicle tracks by predicted center and size.
+    A is the positive normal of the drawn line. A track can cross once.
+    """
+    def __init__(self,gate):
+        self.start=np.array(gate[:2])
+        self.axis=np.array(gate[2:])-self.start
+        self.length=np.linalg.norm(self.axis)
+        self.normal=np.array([self.axis[1],-self.axis[0]])/self.length
+        self.tracks=[]
+        self.learn=False
+        self.evidence=[]
+        self.counts=[0]*8
+    def step(self,now,hits):
+        tracks=self.tracks=[a for a in self.tracks if now-a['time']<.7]
+        score=np.zeros((len(tracks),len(hits)))
+        for i,a in enumerate(tracks):
+            delta=now-a['time']
+            pred=a['p']+delta*a['v']
+            for j,(x,y,w,h,k,p) in enumerate(hits):
+                size=abs(math.log(w/a['w']))+abs(math.log(h/a['h']))
+                score[i,j]=np.linalg.norm(pred-[x,y])/(.024+delta*.21+.12*w)+size*.26+.42*((k==0)!=(a['k']==0))
+        matched={j:tracks[i] for i,j in zip(*linear_sum_assignment(np.minimum(score,1.32))) if score[i,j]<1.32}
+        for j,(x,y,w,h,k,p) in enumerate(hits):
+            pos=np.array([x,y])
+            d=np.dot(pos-self.start,self.normal)
+            side=1 if d>.006 else -1 if d<-.006 else 0
+            if j not in matched:
+                votes=np.zeros(4);votes[k]=p
+                tracks.append(dict(p=pos,v=np.zeros(2),w=w,h=h,k=k,time=now,side=side,votes=votes,n=1,origin=pos,done=False,path=[pos],start_time=now))
+                continue
+            a=matched[j]
+            a['votes'][k]+=p
+            a['n']+=1
+            a.update(v=.4*a['v']+.6*(pos-a['p'])/max(.001,now-a['time']),p=pos,w=w,h=h,time=now,k=k)
+            if self.learn and len(a['path'])<48:
+                a['path'].append(pos)
+                if a['n']>=5 and max(a['votes'])/a['n']>=.28:
+                    row=calibrate.segment(a['path'],int(a['start_time']//2))
+                    if row:
+                        if 'sample' in a:self.evidence[a['sample']]=row
+                        else:
+                            a['sample']=len(self.evidence)
+                            self.evidence.append(row)
+            if not a['side']:a['side']=side
+            if side*a['side']<0 and not a['done'] and a['n']>=3 and np.linalg.norm(pos-a['origin'])>.022:
+                if 0<np.dot(pos-self.start,self.axis)<self.length**2:
+                    index=(0 if side>0 else 4)+int(a['votes'].argmax())
+                    self.counts[index]+=1
+                    if hasattr(self,'record'):self.record(index,now)
+                a['done']=True
+
+class Antapani:
+    """The camera-specific model replaces two-wheeler counts only."""
+    def __init__(self):
+        self.riders=riders.RiderModel(json.loads((ROOT/'riders.json').read_text()))
+        self.gates=[Counter(np.array(g)/[640,480,640,480]) for g in riders.LINES]
+        self.counts=[0]*8
+        self.flash=[]
+    def clear(self):
+        self.riders.reset()
+        for gate in self.gates:gate.tracks.clear()
+        self.flash.clear()
+    def step(self,t,hits,raw):
+        for j,g in enumerate(self.gates):
+            g.step(t,hits)
+            self.counts[j*4+1:j*4+4]=g.counts[j*4+1:j*4+4]
+        self.flash=[e for e in self.flash if t-e[0]<.45]
+        events=self.riders.step(t,raw)
+        for far,when,cross,p in events:
+            self.counts[0 if far else 4]+=1
+            self.flash.append((t,250 if far else cross,cross if far else 345))
+        return events
+
+def fetch(url,maxbytes):
+    parts=urlsplit(url)
+    if not regional.permitted(url):
+        raise ValueError('Unsupported source')
+    with requests.get(url,stream=True,timeout=(5,9),allow_redirects=False) as r:
+        if r.status_code!=200:raise ValueError('HTTP '+str(r.status_code))
+        if parts.path.endswith('.ts'):
+            source_clock.end=time.time()
+            if 'Last-Modified' in r.headers and 'Date' in r.headers:
+                dates=[email.utils.parsedate_to_datetime(r.headers[v]) for v in ('Date','Last-Modified')]
+                source_clock.end-=max(0,(dates[0]-dates[1]).total_seconds())
+        data=bytearray()
+        for chunk in r.iter_content(65536):
+            data.extend(chunk)
+            if len(data)>maxbytes:raise ValueError('Segment too large')
+        if parts.path.endswith(('.ts','.m3u8')) and 'Last-Modified' in r.headers and 'Date' in r.headers:
+            dates=[email.utils.parsedate_to_datetime(r.headers[v]) for v in ('Date','Last-Modified')]
+            if (dates[0]-dates[1]).total_seconds()>150:raise ValueError('Stale source')
+        return bytes(data)
+
+def latest(i):
+    return regional.latest(CAM[i],fetch)
+
+def active():
+    return not paused and (continuous or (heartbeat>0 and time.monotonic()-heartbeat<25))
+def stamp():
+    return dt.datetime.now(WIB).isoformat(timespec='seconds')
+def process(i,mode,model,external=None,sink=None):
+    for wait in segments(i,mode,model,external,sink):
+        if wait:time.sleep(wait)
+
+def segments(i,mode,model,external=None,sink=None):
+    profile,gate=profile_for(i)
+    def wanted():
+        if (profile,gate)!=profile_for(i):return False
+        if external is not None:return external()
+        return active() and ((i==selected) if mode=='focus' else (rotating and i!=selected))
+    calibrated=profile=='antapani-v2'
+    learning=profile=='learning'
+    tracker=Antapani() if calibrated else Counter(gate or DEFAULT)
+    if learning:tracker.learn=True
+    motion=congestion.Movement()
+    window=live.Window()
+    candidate=None
+    last_fit=0
+    elapsed=0.
+    last=None
+    previous_end=0
+    changed=time.monotonic()
+    while wanted():
+        seq,url=latest(i)
+        if seq==last:
+            if time.monotonic()-changed>50:raise ValueError('Stream stopped')
+            yield 2
+            continue
+        gap=0 if last is None else max(0,seq-last-1)
+        if last is not None and (seq!=last+1 or time.time()-previous_end>live.FRESH):
+            if mode=='parallel':
+                tracker=Antapani() if calibrated else Counter(gate or DEFAULT)
+                if learning:tracker.learn=True
+                elapsed=0.
+                last_fit=0
+            window=live.Window(tracker.counts)
+            motion=congestion.Movement()
+            if calibrated:tracker.clear()
+            else:tracker.tracks.clear()
+        changed=time.monotonic()
+        last=seq
+        before=tracker.counts.copy()
+        prev=elapsed
+        with tempfile.NamedTemporaryFile(suffix='.ts') as f:
+            source_clock.end=time.time()
+            payload=fetch(url,32*1024*1024)
+            previous_end=source_clock.end
+            if time.time()-previous_end>live.FRESH:raise ValueError('Delayed segment')
+            if not wanted():return
+            if sink and sink.duplicate(i,payload):
+                if calibrated:tracker.clear()
+                else:tracker.tracks.clear()
+                continue
+            f.write(payload);f.flush()
+            del payload
+            cap=cv2.VideoCapture(f.name,cv2.CAP_FFMPEG,[cv2.CAP_PROP_N_THREADS,1])
+            fps=cap.get(cv2.CAP_PROP_FPS)
+            if not 1<=fps<=100:fps=25.
+            duration=cap.get(cv2.CAP_PROP_FRAME_COUNT)/fps
+            if not 0<duration<120:duration=0.
+            rate=6 if calibrated or mode=='focus' else 5
+            n=decoded=last_sample=0
+            fast=live.Interframe() if not calibrated and mode in ('focus','parallel') and rotating and slots>1 else None
+            started=time.monotonic()
+            try:
+                while wanted() and cap.grab():
+                    n+=1
+                    elapsed=prev+n/fps
+                    if n>1 and int((n-1)*rate/fps)==int((n-2)*rate/fps):continue
+                    ok,frame=cap.retrieve()
+                    if not ok:continue
+                    if mode in ('focus','parallel'):
+                        time.sleep(max(0,started+(n-1)/fps-time.monotonic()))
+                    source_time=previous_end-max(0,duration-n/fps)
+                    if time.time()-previous_end>live.FRESH:raise ValueError('Decode falling behind')
+                    decoded+=1
+                    hits=fast.step(model,verifier,frame,rate,mode=='focus') if fast else model(frame)
+                    if calibrated:tracker.step(elapsed,hits,model.raw)
+                    else:
+                        if fast is None and verifier is not None:verifier.add(frame,model.raw,hits)
+                        tracker.step(elapsed,hits)
+                        if learning and elapsed-last_fit>=1:
+                            last_fit=elapsed
+                            candidate=calibrate.fit(tracker.evidence[-80:],frame.shape[0]/frame.shape[1])
+                            if candidate:break
+                    road=None
+                    if not learning:
+                        road=motion.step(elapsed,tracker.gates[0] if calibrated else tracker,frame)
+                        if road:road={**road,'observed':round(source_time,2)}
+                    if mode=='focus' or (sink and sink.preview(i)):
+                        frame=cv2.resize(frame,(720,round(720*frame.shape[0]/frame.shape[1])))
+                        h,w=frame.shape[:2]
+                        for x,y,bw,bh,k,conf in hits:
+                            l,t=int((x-bw/2)*w),int((y-bh/2)*h)
+                            cv2.rectangle(frame,(l,t),(int((x+bw/2)*w),int((y+bh/2)*h)),(63,236,255),1)
+                            cv2.putText(frame,LABEL[k],(l,max(t-4,13)),0,.45,(60,245,255),1,cv2.LINE_AA)
+                        if calibrated:
+                            for _,x,y in tracker.flash:
+                                cv2.circle(frame,(round(x*w/640),round(y*h/480)),11,(30,255,105),3)
+                        jpg=cv2.imencode('.jpg',frame,[cv2.IMWRITE_JPEG_QUALITY,77])[1].tobytes()
+                        if sink:sink.image(i,jpg)
+                        else:
+                            with LOCK:images.clear();images[i]=jpg
+                    window_seconds,window_counts=window.sample(source_time,tracker.counts,(n-last_sample)/fps)
+                    last_sample=n
+                    with LOCK:
+                        state[i]=dict(detectorStride=fast.stride if fast else 1,windowSeconds=window_seconds,windowCounts=None if learning else window_counts,road=road,sourceTime=round(source_time,2),status='tracking' if mode in ('focus','server') else 'sampling',stamp=stamp(),seconds=round(elapsed,1),counts=None if learning else tracker.counts.copy(),mode=mode,gate=gate,profile=profile,tracks=len(tracker.evidence) if learning else 0)
+            finally:
+                cap.release()
+                if decoded:del frame
+                fast=None
+        if not decoded and wanted():raise ValueError('Video unavailable')
+        if learning:
+            if candidate and wanted():
+                candidate.update(id=CAM[i]['id'],repeat=0)
+                with db() as con:
+                    con.execute('REPLACE INTO learned VALUES (?,?)',(CAM[i]['id'],json.dumps(candidate)))
+                with LOCK:automatic[i]=candidate
+                return
+            if mode=='rotation':break
+            if mode=='parallel':yield .2
+            if len(tracker.evidence)>160:
+                tracker.tracks.clear()
+                tracker.evidence=tracker.evidence[-50:]
+            continue
+        if sink:
+            if elapsed>prev and wanted():
+                actual=[[x/640,y/480,u/640,v/480] for x,y,u,v in riders.LINES] if calibrated else gate
+                sink.commit(i,actual,round(elapsed-prev,3),[v-u for v,u in zip(tracker.counts,before)],gap,decoded)
+            continue
+        if elapsed>prev:
+            with db() as con:
+                con.execute('INSERT INTO counts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                    (stamp(),i,mode,round(elapsed-prev,3),json.dumps([[x/640,y/480,u/640,v/480] for x,y,u,v in riders.LINES] if calibrated else gate),*[v-u for v,u in zip(tracker.counts,before)]))
+        if mode=='rotation':break
+        if mode=='parallel':yield .2
+
+def worker(mode):
+    model=Detector(threads=2)
+    while True:
+        if not active():
+            time.sleep(.5);continue
+        i=selected
+        if i in assignments:
+            time.sleep(.2);continue
+        with LOCK:
+            if i in assignments:continue
+            assignments[i]=mode
+            state[i]=dict(status='loading',mode=mode,stamp=stamp())
+        try:
+            process(i,mode,model)
+        except Exception as exc:
+            regional.cache.pop(CAM[i]['id'],None)
+            note=str(exc)[:48] if type(exc)==ValueError else type(exc).__name__
+            with LOCK:state[i]=dict(status='delayed' if note in ('Decode falling behind','Delayed segment','Stale source') else 'unavailable',message=note,stamp=stamp(),mode=mode)
+            print(i,note,flush=True)
+        finally:
+            with LOCK:
+                assignments.pop(i,None)
+                if state[i]['status'] not in ('unavailable','delayed'):
+                    state[i]['status']='recent' if state[i].get('seconds') else 'waiting'
+        if state[i]['status'] in ('unavailable','delayed'):
+            for _ in range(60):
+                if selected!=i or not active():break
+                time.sleep(.5)
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self,*a):pass
+    def allowed(self):
+        return self.headers.get('Host') in ('127.0.0.1:8765','localhost:8765') and self.headers.get('Origin',LOCAL) in ORIGINS
+    def send(self,obj=b'',mime='application/json',code=200):
+        if not isinstance(obj,bytes):obj=json.dumps(obj).encode()
+        self.send_response(code)
+        if self.headers.get('Origin') in ORIGINS:
+            self.send_header('Access-Control-Allow-Origin',self.headers['Origin'])
+            self.send_header('Access-Control-Allow-Methods','GET,POST,OPTIONS')
+            self.send_header('Access-Control-Allow-Headers','Content-Type')
+            self.send_header('Access-Control-Allow-Private-Network','true')
+        self.send_header('Content-Type',mime)
+        self.send_header('Cache-Control','no-store')
+        self.send_header('Content-Length',str(len(obj)))
+        self.end_headers()
+        try:self.wfile.write(obj)
+        except (BrokenPipeError,ConnectionResetError):pass
+    def do_OPTIONS(self):
+        self.send(code=204 if self.allowed() else 403)
+    def do_POST(self):
+        global selected,rotating,heartbeat,paused
+        if not self.allowed() or self.path!='/control' or self.headers.get('Content-Type')!='application/json':return self.send(code=403)
+        try:
+            data=json.loads(self.rfile.read(min(int(self.headers.get('Content-Length','0')),1024)))
+            i=int(data['id'])
+            if not 0<=i<len(CAM):raise ValueError
+            if CAM[i].get('external'):raise ValueError
+            if data.get('relearn'):
+                if i==68 or i in custom:raise ValueError
+                with db() as con:
+                    con.execute('REPLACE INTO learned VALUES (?,?)',(CAM[i]['id'],'{}'))
+                with LOCK:automatic.pop(i,None)
+            elif data.get('reset'):
+                with db() as con:con.execute('DELETE FROM lines WHERE id=?',(i,))
+                custom.pop(i,None)
+            elif 'gate' in data:
+                pts=list(map(float,data['gate']))
+                if len(pts)!=4 or not all(0<=v<=1 for v in pts) or math.dist(pts[:2],pts[2:])<.1:raise ValueError
+                with db() as con:con.execute('REPLACE INTO lines VALUES (?,?)',(i,json.dumps(pts)))
+                custom[i]=pts
+            if i!=selected:
+                with LOCK:images.clear()
+            selected=i
+            if data.get('paused'):images.clear()
+            if 'paused' in data:paused=bool(data['paused'])
+            rotating=slots>1 and bool(data.get('rotate',rotating))
+            heartbeat=time.monotonic()
+            self.send({'ok':True})
+        except (ValueError,KeyError,TypeError):self.send(code=400)
+    def do_GET(self):
+        global heartbeat
+        if not self.allowed():return self.send(code=403)
+        path=urlsplit(self.path).path
+        if path=='/status':
+            if self.headers.get('Sec-Fetch-Dest','empty')=='empty':heartbeat=time.monotonic()
+            with LOCK:
+                now=time.time()
+                rows=live.clean(state,now)
+                scope='paused' if not active() else 'all' if rotating or fleet_mode else 'focus'
+                n=len(direct_ids) if scope=='all' else int(scope=='focus')
+                if scope!='all':rows={i:v for i,v in rows.items() if scope=='focus' and i==selected}
+                for i in direct_ids if scope=='all' else ([selected] if n else []):
+                    rows.setdefault(i,dict(status='queued',mode='parallel'))
+                report=live.coverage(rows,len(direct_ids),min(n,slots+sum(v.get('mode')=='fleet' for v in rows.values())),scope,n)
+                report.update(continuous=continuous,tasks=len(pool.jobs) if pool else 0,limit=slots)
+                out=json.dumps(dict(selected=selected,rotate=rotating,paused=paused,states=rows,lines=custom,
+                    auto={k:[v["support"],v.get("repeat",0)] for k,v in automatic.items()},
+                    coverage=report,verifier=verifier is not None,relearn=True,version=2,directory=len(CAM))).encode()
+            return self.send(out)
+        if path==f'/frame/{selected}':
+            img=images.get(selected) if active() and live.fresh(state.get(selected,{}),time.time()) else None
+            return self.send(img or b'','image/jpeg',200 if img else 404)
+        if path=='/counts.csv':
+            buffer=io.StringIO()
+            writer=csv.writer(buffer)
+            with db() as con:
+                cursor=con.execute('SELECT * FROM counts ORDER BY rowid')
+                writer.writerow([a[0] for a in cursor.description]+['camera_name'])
+                for r in cursor:writer.writerow([*r,CAM[r[1]]['cctv_name']])
+            return self.send(buffer.getvalue().encode(),'text/csv')
+        name=path.lstrip('/') or 'index.html'
+        if '/' not in name and (WEB/name).is_file():
+            return self.send((WEB/name).read_bytes(),mimetypes.guess_type(name)[0] or 'application/octet-stream')
+        self.send(code=404)
+
+def main():
+    global rotating,selected,continuous,slots,pool,fleet_mode
+    ap=argparse.ArgumentParser()
+    ap.add_argument('--open',action='store_true')
+    ap.add_argument('--workers',type=int,help='Background decoder slots. Default uses CPU and memory capacity. Zero selects preview only.')
+    ap.add_argument('--while-open',action='store_true',help='Pause after 25 seconds without a connected dashboard')
+    ap.add_argument('--fleet-dir',type=Path,help='Optional shared folder for multi-machine counts')
+    ap.add_argument('--camera',type=int,default=68,help='Initial camera index')
+    opts=ap.parse_args()
+    if not 0<=opts.camera<len(CAM) or CAM[opts.camera].get('external'):ap.error('Select a direct camera')
+    selected=opts.camera
+    if opts.workers is not None and not 0<=opts.workers<len(direct_ids):ap.error('Invalid background slot count')
+    slots=live.capacity(len(direct_ids),opts.workers)
+    fleet_mode=bool(opts.fleet_dir)
+    if fleet_mode:slots=1
+    rotating=slots>1
+    continuous=not opts.while_open
+    cv2.setNumThreads(1)
+    if not (ROOT/'yolo11n.onnx').is_file():raise SystemExit('Missing yolo11n.onnx. Use the included package.')
+    init()
+    server=ThreadingHTTPServer(('127.0.0.1',PORT),Handler)
+    if opts.fleet_dir:
+        from fleet import receive
+        threading.Thread(target=receive,args=(opts.fleet_dir,globals()),daemon=True).start()
+    print('Bandung Traffic',LOCAL,flush=True)
+    print('Monitoring continues until paused or stopped.' if continuous else 'Monitoring only with an open dashboard.',flush=True)
+    threading.Thread(target=worker,args=('focus',),daemon=True).start()
+    if rotating:
+        pool=live.CameraPool(globals(),slots-1)
+        threading.Thread(target=pool.start,name='camera-pool',daemon=True).start()
+        print('Full directory mode',len(direct_ids),'eligible cameras,',slots,'parallel slots',flush=True)
+    if opts.open:webbrowser.open(LOCAL)
+    try:server.serve_forever()
+    except KeyboardInterrupt:
+        if pool:pool.stop.set()
+        server.server_close()
+if __name__=='__main__':main()

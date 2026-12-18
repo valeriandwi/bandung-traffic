@@ -1,0 +1,68 @@
+"""Evaluate on the independent clip. --fit regenerates logistic weights using only training footage."""
+import argparse,csv,json
+import cv2
+import numpy as np
+from scipy.optimize import linear_sum_assignment
+from traffic import ROOT,WEB,Detector,Antapani
+import riders
+
+def labels(split):
+    with open(ROOT/'crossings.csv') as f:
+        return [(r['side']=='far',float(r['elapsed_seconds'])) for r in csv.DictReader(f) if r['clip']==split]
+
+def assign(events,truth):
+    mask=np.zeros(len(events),dtype=int)
+    if not events:return mask
+    cost=np.array([[abs(t-u) if far==side else 100 for side,u in truth] for far,t,*_ in events])
+    for i,j in zip(*linear_sum_assignment(np.where(cost<=.35,cost,100))):
+        if cost[i,j]<=.35: mask[i]=1
+    return mask
+
+def frames(model,split):
+    video=WEB/'antapani.mp4' if split=='train' else ROOT/'antapani-test.mp4'
+    cap=cv2.VideoCapture(str(video))
+    try:
+        if not cap.isOpened() or cap.get(cv2.CAP_PROP_FPS)!=12:raise ValueError('Expected the bundled 12 fps clip')
+        for j in range(720 if split=='train' else 480):
+            ok,f=cap.read()
+            if not ok:raise IOError('Short clip')
+            if j%2==0:yield j/12,model(f),model.raw
+    finally:cap.release()
+
+def train(model):
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.preprocessing import StandardScaler
+    tracker=riders.Tracks()
+    ev=[]
+    for t,_,raw in frames(model,'train'):ev.extend(tracker.step(t,riders.candidates(raw,False,.045)))
+    x=np.array([r[3] for r in ev])
+    y=assign(ev,labels('train'))
+    scale=StandardScaler()
+    clf=LogisticRegression(C=.08,max_iter=500).fit(scale.fit_transform(x),y)
+    w=clf.coef_[0]/scale.scale_
+    data=dict(weights=w.tolist(),intercept=float(clf.intercept_[0]-w@scale.mean_),threshold=.45)
+    (ROOT/'riders.json').write_text(json.dumps(data,indent=2))
+    print('Training candidates',len(y),'matched',int(y.sum()),flush=True)
+
+def evaluate(model):
+    old,new=[],[]
+    tracker=Antapani()
+    for j,c in enumerate(tracker.gates):
+        c.record=lambda k,t,j=j: old.append((j==0,t)) if k in (0,4) else None
+    for t,hits,raw in frames(model,'test'):
+        new.extend(tracker.step(t,hits,raw))
+    truth=labels('test')
+    for key,events in [('baseline',old),('enhanced',new)]:
+        for side in [True,False,None]:
+            filt=lambda a:[r for r in a if side is None or r[0]==side]
+            ev,ref=filt(events),filt(truth)
+            tp=int(assign(ev,ref).sum())
+            print(key,['near','far','both'][2 if side is None else int(side)],dict(reviewed=len(ref),matched=tp,extra=len(ev)-tp,missed=len(ref)-tp,precision=round(tp/max(len(ev),1),3),recall=round(tp/len(ref),3),F1=round(2*tp/(len(ev)+len(ref)),3)))
+    return old,new
+if __name__=='__main__':
+    ap=argparse.ArgumentParser()
+    ap.add_argument('--fit',action='store_true')
+    args=ap.parse_args()
+    model=Detector()
+    if args.fit:train(model)
+    evaluate(model)
