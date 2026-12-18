@@ -57,6 +57,8 @@ The map estimates line crossings per minute from the total of both directions di
 
 Map labels show congestion or crossings per minute. A clock marks saved readings. Select a camera to see when it was processed, the sample length, and counts by vehicle type. Zoom in to separate nearby labels. **Labels on** toggles them without changing filters. The archive includes 101 dated aggregate samples plus the reviewed Antapani minute. They cover different time windows on 18 December 2026. The server view uses only worker data.
 
+**Vehicles on** animates cars, motorcycles, and trucks or buses on each camera's matched road from zoom 14 on (MapLibre map only). Vehicles follow the camera's latest reading: the number on the road is the measured flow times the time to drive the segment, the mix follows the counted classes, and the speed follows the congestion level, so heavy traffic shows more, slower vehicles. The two counted directions travel opposite ways along the segment, keeping left; which way is which is approximate. Faded vehicles come from a held reading. Hover a vehicle for its road and rate, or click it to open the camera. **Vehicles off** stops the animation, and it starts off when the system asks for reduced motion.
+
 To regenerate the local static snapshot from SQLite, run `python snapshot.py` in the same Python environment used for the desktop service. It only uses samples from the current line, groups nearby segments, and excludes short windows. It writes aggregate measurements to `site/dist/traffic-samples.json`. It does not automatically republish the private website.
 
 ## Quick start on macOS
