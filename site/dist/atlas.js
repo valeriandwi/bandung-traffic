@@ -131,6 +131,7 @@ function paintTags(){
    m.rate=null;
    m.road=road?road.text:'';
    m.saved=road?road.snapshot:m.saved;
+   m.held=road?road.held:false;
    m.color=road?road.color:'#abb3b8';
    if(road)m.note=(road.segment?.name||'Camera')+' · '+road.text+' · '+roadWhen(road);
   }
@@ -211,9 +212,10 @@ function condition(i){
  }
  if(!r||!Object.hasOwn(roadKey,r.level)||!Number.isFinite(r.observed))return null;
  const age=currentTime()-r.observed;
- if(!snapshot&&(age>45||age< -10||states[i]?.status==='unavailable'))return null;
+ // Between rotation turns a road keeps its last estimate, faded, for up to an hour.
+ if(!snapshot&&(age>HOLD||age< -10||states[i]?.status==='unavailable'))return null;
  const [text,color]=roadKey[r.level];
- return {...r,text,color,snapshot,age:Math.max(0,Math.round(age)),segment:roadLinks[i]};
+ return {...r,text,color,snapshot,held:!snapshot&&age>45,age:Math.max(0,Math.round(age)),segment:roadLinks[i]};
 }
 function roadFeatures(){
  const features=[];
@@ -221,7 +223,7 @@ function roadFeatures(){
   const i=Number(k),r=condition(i);
   if(!r||!inRegion(i)||!inFlow(i))continue;
   features.push({type:'Feature',geometry:{type:'LineString',coordinates:r.segment.coords},
-    properties:{i,level:r.level,color:r.color,stamp:r.observed,street:r.segment.name}});
+    properties:{i,level:r.level,color:r.color,stamp:r.observed,street:r.segment.name,held:!!r.held}});
  }
  // At overlapping locations draw recent measurements on top and prioritize the selection.
  features.sort((a,b)=>Number(a.properties.i===id)-Number(b.properties.i===id)||a.properties.stamp-b.properties.stamp);
@@ -230,9 +232,9 @@ function roadFeatures(){
 const roadWidth=['interpolate',['linear'],['zoom'],9,3,13,5,16,8,19,13];
 const roadLayers=[
  {id:'road-rim',type:'line',source:'conditions',layout:{'line-cap':'round','line-join':'round'},
-  paint:{'line-color':'#10141b','line-width':['interpolate',['linear'],['zoom'],9,5,13,8,16,11,19,17]}},
+  paint:{'line-opacity':['case',['==',['get','held'],true],.5,1],'line-color':'#10141b','line-width':['interpolate',['linear'],['zoom'],9,5,13,8,16,11,19,17]}},
  {id:'road-traffic',type:'line',source:'conditions',layout:{'line-cap':'round','line-join':'round'},
-  paint:{'line-color':['get','color'],'line-width':roadWidth}}
+  paint:{'line-color':['get','color'],'line-width':roadWidth,'line-opacity':['case',['==',['get','held'],true],.5,1]}}
 ];
 function setupRoads(){
  map.addSource('conditions',{type:'geojson',data:roadFeatures()});
@@ -245,7 +247,7 @@ function setupRoads(){
  map.on('mouseleave','road-traffic',()=>{map.getCanvas().style.cursor='';tip?.remove()})
 }
 function roadWhen(r){
- return r.playback?'Replay · '+playbackSecond+' s':r.snapshot?'Saved '+new Date(r.observed*1000).toLocaleTimeString('en-GB',{timeZone:'Asia/Jakarta'})+' WIB':r.age+'s ago · delayed feed'
+ return r.playback?'Replay · '+playbackSecond+' s':r.snapshot?'Saved '+new Date(r.observed*1000).toLocaleTimeString('en-GB',{timeZone:'Asia/Jakarta'})+' WIB':r.held?'Screened '+ago(r.age)+' ago · last reading':r.age+'s ago · delayed feed'
 }
 function updateRoads(){
  const data=roadFeatures();
@@ -254,8 +256,9 @@ function updateRoads(){
   roadGroup.clearLayers();
   for(const f of data.features){
    const p=f.properties,coords=f.geometry.coordinates.map(([x,y])=>[y,x]);
-   L.polyline(coords,{color:'#0d1218',weight:10,interactive:false}).addTo(roadGroup);
-   L.polyline(coords,{color:p.color,weight:7}).on('click',()=>choose(p.i)).addTo(roadGroup)
+   const opacity=p.held?.5:1;
+   L.polyline(coords,{color:'#0d1218',weight:10,opacity,interactive:false}).addTo(roadGroup);
+   L.polyline(coords,{color:p.color,weight:7,opacity}).on('click',()=>choose(p.i)).addTo(roadGroup)
   }
  }else if(ready)map.getSource('conditions').setData(data);
 }
@@ -264,7 +267,7 @@ function showRoads(){
  hide('#roadCard',!roadMode||!!cams[id].external);
  if(roadMode){
   const n=roadFeatures().features.length;
-  text('#samplePeriod',paused?'Paused':connected?'Last 45 seconds':showSaved?'Saved · 18 Dec 2026':'Disconnected');
+  text('#samplePeriod',paused?'Paused':connected?'Latest reading per camera':showSaved?'Saved · 18 Dec 2026':'Disconnected');
   text('#coverage',n+' road views');
   $('#roadCard').style.setProperty('--road',r?.color||'#919da9');
   text('#roadName',link?'Near '+link.name:'Camera view only');
