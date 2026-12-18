@@ -93,3 +93,6 @@ aside{top:var(--gap);bottom:var(--gap);right:var(--gap);width:var(--panel);paddi
 
 #networkStats button{padding:0;border:0;font:inherit;text-align:left;color:inherit;background:none;white-space:normal}
 #networkStats button:is(:hover,:focus-visible){color:var(--y);text-decoration:underline;text-underline-offset:3px}
+.pin.offlinePin{display:block;background:none;border:0;box-shadow:none}
+.pin.offlinePin.chosen{box-shadow:0 0 0 3px var(--y),0 0 0 12px #ffe90035}
+.offlineKey{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:.84rem;color:#c0c5cc}.offlineKey img{width:16px;height:16px}

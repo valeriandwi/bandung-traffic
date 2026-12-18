@@ -47,6 +47,7 @@ function networkPanel(){
  $('#network').dataset.state=mode;
  hide('#networkStats',!live);
  hide('#pauseMonitoring',!connected||server||!info);
+ hide('#offlineKey',!connected||paused);
  hide('#browseSaved',server||connected);
  text('#browseSaved',showSaved?'Connect live':'Saved samples');
  text('#pauseMonitoring',paused?'Resume':'Pause');
