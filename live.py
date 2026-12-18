@@ -8,6 +8,12 @@ import threading
 import time
 
 FRESH=45
+# A background turn keeps a feed until this much video is analyzed, the minimum the map needs for a rate.
+TURN_SECONDS=12
+# Upper bound on one turn's wall time, so a slow feed cannot hold a slot.
+TURN_LIMIT=60
+# Between turns a feed keeps showing its last reading, marked as held, for up to this long.
+HOLD=3600
 
 def direct(cams):
     return [i for i,c in enumerate(cams) if not c.get('external')]
@@ -28,6 +34,13 @@ def fresh(row,now):
     ts=row.get('sourceTime')
     if ts is None:return False
     return -10<=now-ts<=FRESH
+
+def holdable(row,now):
+    """A finished turn's reading that can stand in for the feed until its next turn."""
+    ts=row.get('sourceTime')
+    if ts is None or row.get('status') not in ('recent','sampling','held'):return False
+    if row.get('windowCounts',row.get('counts')) is None:return False
+    return -10<=now-ts<=HOLD
 
 class Window:
     """Frame deltas by video time, independent of a channel's lifetime tally."""
@@ -62,7 +75,11 @@ def clean(states,now=None):
         v=dict(r)
         if v.get('status') in ('unavailable','waiting','paused','loading','queued'):
             for key in ('road','counts','sourceTime','windowSeconds','windowCounts'):v.pop(key,None)
-        elif not fresh(v,now) and v.get('status') in ('recent','sampled'):
+        elif not fresh(v,now) and v.get('status') in ('recent','held') and holdable(v,now):
+            v['status']='held'
+            v['age']=round(now-v['sourceTime'])
+            v.pop('road',None)
+        elif not fresh(v,now) and v.get('status') in ('recent','sampled','held'):
             v={'status':'queued','mode':r.get('mode')}
         elif not fresh(v,now):
             v={'status':'delayed','mode':r.get('mode'),'stamp':r.get('stamp'),'message':'No recent video'}
@@ -86,7 +103,8 @@ def coverage(states,eligible,capacity,scope='all',enabled=None):
         receiving=len(active),counting=running,learning=sum(r.get('profile')=='learning' for r in active),
         opening=waiting,offline=offline,delayed=delayed,
         queued=max(0,enabled-len(active)-waiting-offline-delayed),
-        freshCounts=sum(r.get('counts') is not None for r in rows),
+        freshCounts=sum(r.get('counts') is not None and r.get('status')!='held' for r in rows),
+        held=status('held'),
         freshRoads=sum(bool(r.get('road')) for r in rows),ttl=FRESH,now=time.time())
 
 class Rotation:
@@ -151,7 +169,7 @@ class Rotation:
 
 class CameraPool:
     """Background slots that work through every direct feed in ring order.
-    Each turn analyzes one segment. A sufficiently provisioned pool keeps every reachable
+    Each turn analyzes consecutive segments until TURN_SECONDS of video, so the map gets a rate. A sufficiently provisioned pool keeps every reachable
     feed running back to back with its tracker intact.
     """
     def __init__(self,env,slots):
@@ -165,6 +183,7 @@ class CameraPool:
         self.contexts={}
         self.ended={}
         self.rotation=Rotation(self.order())
+        self.turn_seconds=TURN_SECONDS
         self.stop=threading.Event()
     def __call__(self,frame):
         if not hasattr(self.storage,'detector'):
@@ -193,7 +212,9 @@ class CameraPool:
             if i in e['assignments'] or not self.enabled(i):return .25,None
             e['assignments'][i]='parallel'
             old=e['state'].get(i,{})
-            if not fresh(old,time.time()):
+            now=time.time()
+            # Keep the last reading on the map until this turn has new video.
+            if not fresh(old,now) and not holdable(old,now):
                 e['state'][i]=dict(status='loading',mode='parallel',stamp=e['stamp']())
         try:
             if context is None:
@@ -229,9 +250,17 @@ class CameraPool:
                 await asyncio.sleep(.25)
                 continue
             ok,delay=False,0
+            begun=time.monotonic()
             try:
-                delay,ctx=await loop.run_in_executor(self.workers,self.step,i,self.context(i))
-                ok=True
+                ctx=self.context(i)
+                while True:
+                    ok=False
+                    delay,ctx=await loop.run_in_executor(self.workers,self.step,i,ctx)
+                    ok=True
+                    if ctx is None or self.stop.is_set() or not self.enabled(i):break
+                    analyzed=self.env['state'].get(i,{}).get('windowSeconds') or 0
+                    if analyzed>=self.turn_seconds or time.monotonic()-begun>=TURN_LIMIT:break
+                    await asyncio.sleep(max(.01,delay))
                 if ctx is not None:self.contexts[i]=ctx
             except Exception:
                 pass

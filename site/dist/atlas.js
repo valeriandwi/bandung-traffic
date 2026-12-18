@@ -27,7 +27,7 @@ paint:{'fill-extrusion-color':['interpolate',['linear'],['get','render_height'],
 'fill-extrusion-opacity':['interpolate',['linear'],['zoom'],13.7,0,14.8,.97]}}
 ]};
 function points(){
- return {type:'FeatureCollection',features:cams.flatMap((c,i)=>mapped(i)&&inRegion(i)&&inFlow(i)?[{type:'Feature',geometry:{type:'Point',coordinates:at(i)},properties:{i,color:color(i),rate:trafficAt(i).rate,direction:observed(i),offline:offline(i)}}]:[])};
+ return {type:'FeatureCollection',features:cams.flatMap((c,i)=>mapped(i)&&inRegion(i)&&inFlow(i)?[{type:'Feature',geometry:{type:'Point',coordinates:at(i)},properties:{i,color:color(i),rate:trafficAt(i).rate,direction:observed(i),offline:offline(i),held:trafficAt(i).held}}]:[])};
 }
 function center(i=id){
  if(!mapped(i))return;
@@ -39,7 +39,7 @@ function refreshMap(){
  if(flat){markers.clearLayers();cams.forEach((c,i)=>{
   if(!mapped(i)||!inRegion(i)||!inFlow(i))return;
   const icon=offline(i)?L.divIcon({className:'',html:'<img class="pin offlinePin '+(id===i?'chosen':'')+'" src="'+OFFLINE_ICON+'" width="20" height="20" alt="">',iconSize:[20,20]})
-   :L.divIcon({className:'',html:'<div class="pin '+(id===i?'chosen':'')+'" style="width:16px;height:16px;background:'+color(i)+'"></div>',iconSize:[16,16]});
+   :L.divIcon({className:'',html:'<div class="pin '+(id===i?'chosen':'')+'" style="width:16px;height:16px;background:'+color(i)+(trafficAt(i).held?';opacity:.5':'')+'"></div>',iconSize:[16,16]});
   markers.addLayer(L.marker(at(i).reverse(),{icon,title:c.cctv_name+' · '+(hoverText(i)||trafficAt(i).note)}).on('click',()=>choose(i)))
  });return}
  if(!ready)return;
@@ -81,7 +81,7 @@ function initMap(){
  ready=true;$('#notice').hidden=true;map.on('move',scheduleTags);scheduleTags();
  setupRoads();
  map.addSource('cams',{type:'geojson',data:points()});
- map.addLayer({id:'markers',type:'circle',source:'cams',filter:['!=',['get','offline'],true],paint:{'circle-pitch-alignment':'viewport','circle-color':['get','color'],'circle-stroke-width':2,'circle-stroke-color':'#08090a','circle-radius':['interpolate',['linear'],['zoom'],10,3,13,5,16,8]}});
+ map.addLayer({id:'markers',type:'circle',source:'cams',filter:['!=',['get','offline'],true],paint:{'circle-pitch-alignment':'viewport','circle-color':['get','color'],'circle-stroke-width':2,'circle-stroke-color':'#08090a','circle-opacity':['case',['==',['get','held'],true],.5,1],'circle-stroke-opacity':['case',['==',['get','held'],true],.5,1],'circle-radius':['interpolate',['linear'],['zoom'],10,3,13,5,16,8]}});
  const glyph=new Image(48,48);
  glyph.onload=()=>{if(!map.hasImage('camera-offline'))map.addImage('camera-offline',glyph,{pixelRatio:2})};
  glyph.src=OFFLINE_ICON;
@@ -167,7 +167,7 @@ function paintTags(){
    layer.append(el)
   }
   old.delete(i);
-  el.className='mapTag'+(selected?' selected':'');
+  el.className='mapTag'+(selected?' selected':'')+(m.held&&!selected?' held':'');
   el.style.setProperty('--tone',m.color);
   el.style.width=w+'px';
   el.style.transform='translate('+Math.round(pos.l)+'px,'+Math.round(pos.t)+'px)';
