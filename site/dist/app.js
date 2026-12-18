@@ -47,6 +47,7 @@ function reading(i){
  }
  return r
 }
+const onQueue=i=>connected&&!paused&&!cams[i].external&&!['tracking','sampling','loading','unavailable','delayed','waiting','paused'].includes(states[i]?.status);
 const countingNow=i=>['tracking','sampling'].includes(reading(i).status)&&!!reading(i).counts;
 function networkPanel(){
  const info=overview,live=connected&&!paused&&!!info;
@@ -61,7 +62,7 @@ function networkPanel(){
  text('#pauseMonitoring',paused?'Resume':'Pause');
  text('#scope',paused?'Monitoring paused':!connected?(showSaved?'Saved samples':'Waiting for service'):info?.scope==='focus'?'Selected camera only':info?'All cameras · '+info.eligible+' feeds':'Connected');
  if(live){
-  text('#counting',info.counting);text('#recent',info.freshCounts);text('#pending',info.queued);
+  text('#counting',info.counting);text('#recent',info.measured??info.freshCounts+(info.held||0));text('#pending',info.queued);
   const cap=info.scope==='focus'?'Preview only':info.capacity+' parallel slots';
   text('#capacity',cap+' · '+info.learning+' learning · '+info.offline+' offline · '+(info.held||0)+' held · '+info.delayed+' delayed. Live counts last 45 s. Between turns the map keeps each camera\'s last reading, faded, for up to an hour.');
  }else text('#capacity',paused?'Capture and counting are paused.':connected?'Reading camera status…':showSaved?'Recorded on 18 Dec 2026. Live monitoring is disconnected.':server?'Reconnecting to the server.':'Start the local Python service. The map will reconnect automatically.')
@@ -97,7 +98,7 @@ document.querySelectorAll('[data-flow]').forEach(b=>b.onclick=()=>{
 });
 function list(){
  const q=$('#query').value.trim().toLowerCase();
- const ids=cams.map((c,i)=>i).filter(i=>inRegion(i)&&inFlow(i)&&(cams[i].cctv_name+' '+cams[i].dinas+' '+cams[i].region).toLowerCase().includes(q)&&(filter==='all'||filter==='counting'&&countingNow(i)||['auto','learning'].includes(filter)&&lineMode(i)===filter||filter==='saved'&&saved.has(i)||filter==='measured'&&reading(i).counts||filter==='failed'&&states[i]?.status==='unavailable'));
+ const ids=cams.map((c,i)=>i).filter(i=>inRegion(i)&&inFlow(i)&&(cams[i].cctv_name+' '+cams[i].dinas+' '+cams[i].region).toLowerCase().includes(q)&&(filter==='all'||filter==='counting'&&countingNow(i)||['auto','learning'].includes(filter)&&lineMode(i)===filter||filter==='saved'&&saved.has(i)||filter==='measured'&&reading(i).counts||filter==='queued'&&onQueue(i)||filter==='failed'&&states[i]?.status==='unavailable'));
  text('#found',ids.length+' cameras');const box=$('#list');box.replaceChildren();
  for(let i of ids){
  const b=document.createElement('button');b.textContent=(saved.has(i)?'★ ':'')+title(i);

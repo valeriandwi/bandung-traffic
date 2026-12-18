@@ -151,7 +151,7 @@ class AllFeeds(unittest.TestCase):
         self.assertEqual(out[1]['status'],'queued')
         self.assertEqual(out[2]['status'],'unavailable')
         info=live.coverage(out,506,4)
-        self.assertEqual((info['held'],info['freshCounts'],info['offline']),(1,0,1))
+        self.assertEqual((info['held'],info['freshCounts'],info['measured'],info['offline']),(1,0,1,1))
         # A new turn leaves the held reading in place until its own video arrives.
         env={**vars(t),'selected':68,'rotating':True,'active':lambda:True,'segments':None,'state':{0:dict(data[0],sourceTime=time.time()-600)},'assignments':{}}
         seen=[]
