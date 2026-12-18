@@ -3,7 +3,8 @@ const at=i=>[Number(cams[i].lng),Number(cams[i].lat)];
 const inRegion=i=>!$("#region").value||cams[i].region===$("#region").value;
 const mapped=i=>!!cams[i].lat&&!!cams[i].lng;
 const color=i=>roadMode?(condition(i)?.color||'#838993'):trafficAt(i).color;
-const pad=()=>mobile()?[0,54]:[-Math.min(198,innerWidth*.18),10];
+const panelOpen=()=>!$('aside').hidden;
+const pad=()=>mobile()?[0,54]:[panelOpen()?-Math.min(198,innerWidth*.18):0,10];
 let map,flat,markers,ready=false,view3=true,tip;
 // A camera the service reports as unavailable shows a crossed-out camera instead of a colored dot.
 const offline=i=>connected&&!paused&&states[i]?.status==='unavailable';

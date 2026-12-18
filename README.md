@@ -10,6 +10,8 @@ One slot follows the selected camera and retries if it goes offline. The remaini
 - **Measured** counts cameras with a reading on the map: live, recent or held from an earlier turn. The volume and direction indicators use up to 45 seconds of analyzed video per feed. The congestion layer needs enough tracked movement to estimate a condition.
 - **Counting now** counts cameras analyzing video in their turn right now.
 - **On queue** counts cameras waiting for their next turn, including those showing a held reading. A missing measurement means unknown traffic. The activity panel also shows how many cameras are learning, offline or delayed.
+
+The live CCTV view is hidden by default. Use **Show live view** in the camera panel to watch it; the choice is remembered in the browser, and counting continues either way. The panel's × button closes it, and **Panel** on the map controls or choosing a camera opens it again.
 - **Pause** stops local capture and counting. **Resume** restarts them. **Focus only** uses the selected feed. Choose **All cameras** to restart background analysis.
 
 Keep the Mac awake and the Python service running. Closing a browser tab leaves the service working. Video downloads and inference consume bandwidth and power, and the local history grows over time. To pause automatically about 25 seconds after the dashboard stops checking in, start with `python3 traffic.py --while-open --open`. Use `--workers 0` for a single camera or `--workers 1` for one background feed plus the selected camera.
