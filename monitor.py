@@ -228,6 +228,8 @@ class Hub:
 class Handler(t.Handler):
     def allowed(self):
         return self.headers.get('Host') in self.server.hosts and self.headers.get('Origin','') in self.server.origins
+    def host_allowed(self):
+        return self.headers.get('Host') in self.server.hosts
     def do_POST(self):
         if not self.allowed() or self.path!='/control' or self.headers.get('Content-Type')!='application/json':return self.send(code=403)
         try:
@@ -238,8 +240,9 @@ class Handler(t.Handler):
             self.send(dict(ok=True))
         except (TypeError,ValueError,KeyError,AttributeError):self.send(code=400)
     def do_GET(self):
-        if not self.allowed():return self.send(code=403)
         path=urlsplit(self.path).path
+        # Browsers send Origin with font requests, so page files only need an allowed Host.
+        if not self.allowed() and not (self.static(path) and self.host_allowed()):return self.send(code=403)
         hub=self.server.hub
         if path in ['/status','/health']:
             v=hub.status()

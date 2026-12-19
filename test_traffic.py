@@ -74,6 +74,23 @@ class Checks(unittest.TestCase):
                 self.assertEqual(n,30)
         finally:traffic.HW_DECODE=False
 
+    def test_page_files_any_origin(self):
+        # A public proxy's page sends its own Origin with font requests; page files still load,
+        # but the API keeps requiring a local origin.
+        import http.client,threading,traffic
+        server=traffic.ThreadingHTTPServer(('127.0.0.1',0),traffic.Handler)
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        def get(path,host='127.0.0.1:8765',origin='https://atlas.example'):
+            c=http.client.HTTPConnection('127.0.0.1',server.server_address[1],timeout=5)
+            c.request('GET',path,headers={'Host':host,'Origin':origin})
+            r=c.getresponse();r.read();c.close();return r.status
+        try:
+            self.assertEqual(get('/manrope.woff2'),200)
+            self.assertEqual(get('/status'),403)
+            self.assertEqual(get('/manrope.woff2',host='atlas.example'),403)
+            self.assertIn(get('/traffic.py'),(403,404))
+        finally:server.shutdown();server.server_close()
+
     def test_atlas(self):
         from traffic import Antapani
         import numpy as np
