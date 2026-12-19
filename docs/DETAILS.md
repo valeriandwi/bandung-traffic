@@ -92,7 +92,7 @@ python3 -m venv .venv
 .venv/bin/python traffic.py --open
 ```
 
-The bundled browser interface is in `site/dist`. The script binds to the loopback interface on port 8765. The server accepts the local site and the published private site as browser origins. Do not expose the server on the internet. Close other dashboards before changing cameras. A webcam and microphone are unnecessary.
+The bundled browser interface is in `site/dist`. The script binds to the loopback interface on port 8765. The server accepts the local site as a browser origin, plus any addresses listed in the `ATLAS_ORIGINS` environment variable. Do not expose the server on the internet. Close other dashboards before changing cameras. A webcam and microphone are unnecessary.
 
 ## Automatic counting lines
 
@@ -166,7 +166,7 @@ The additional logistic regression model uses the speed, direction, dimensions a
 
 The comparison uses the same YOLO11n inputs at 6 frames per second and the same two lines for both trackers. Match one prediction per reviewed event on the same side within 0.35 seconds. Previous event timestamps come from track confirmation. The new tracker interpolates the crossing time. The improved counts still miss traffic, especially in the near lanes. Motorcycles, scooters and possible bicycles share a class. These results do not establish motorcycle-only accuracy or performance under different lighting, viewpoints or locations. The review was visual and has timing uncertainty.
 
-Run `python3 benchmark.py` to repeat the evaluation. The training sample is `site/dist/antapani.mp4`. The separate test sample is `antapani-test.mp4`. The reference times are in `crossings.csv`. To refit the classifier in the same Python environment, install `scikit-learn` and run `python3 benchmark.py --fit`. This overwrites `riders.json`. Tested with ONNX Runtime 1.21.1 and scikit-learn 1.4.2. Numerical results can vary by inference backend.
+Run `python3 benchmark.py` to repeat the evaluation. The training sample is `site/dist/antapani.mp4`. The separate test sample is `antapani-test.mp4`. Neither clip is in the repo; see [Sample clips](../README.md#sample-clips). The reference times are in `crossings.csv`. To refit the classifier in the same Python environment, install `scikit-learn` and run `python3 benchmark.py --fit`. This overwrites `riders.json`. Tested with ONNX Runtime 1.21.1 and scikit-learn 1.4.2. Numerical results can vary by inference backend.
 
 ## Regional directory
 

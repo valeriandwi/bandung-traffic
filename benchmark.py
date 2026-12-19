@@ -22,7 +22,7 @@ def frames(model,split):
     video=WEB/'antapani.mp4' if split=='train' else ROOT/'antapani-test.mp4'
     cap=cv2.VideoCapture(str(video))
     try:
-        if not cap.isOpened() or cap.get(cv2.CAP_PROP_FPS)!=12:raise ValueError('Expected the bundled 12 fps clip')
+        if not cap.isOpened() or cap.get(cv2.CAP_PROP_FPS)!=12:raise ValueError(f'Expected a 12 fps Antapani clip at {video}. See "Sample clips" in README.md')
         for j in range(720 if split=='train' else 480):
             ok,f=cap.read()
             if not ok:raise IOError('Short clip')

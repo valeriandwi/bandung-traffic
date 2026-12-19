@@ -23,6 +23,7 @@ const clock=()=>text('#clock',new Date().toLocaleTimeString('en-GB',{timeZone:'A
 clock();setInterval(clock,1000);
 
 // The live CCTV view stays hidden until asked for, and the choice is remembered.
+let hasClip=!$('video').error&&$('video').networkState!==3;$('video').addEventListener('error',()=>{hasClip=false;if(cams.length)render()});
 let showLive=localStorage.getItem('atlas-live-view')==='on';
 function setPanel(open){
  $('aside').hidden=!open;hide('#openPanel',open);
@@ -135,7 +136,7 @@ function render(){
  if((!ext||!showLive)&&viewer.hasAttribute('src'))viewer.removeAttribute('src');
  text('#provider',cam.region==='Kota Bandung'?'Pelindung Bandung':cam.region+' · Open player');
  $('#provider').href=cam.source||'https://pelindung.bandung.go.id/';
- const r=reading(id),volume=trafficAt(id),sample=showSaved&&!server&&!connected&&id===68,live=connected&&r.status==='tracking'&&(r.mode==='focus'||r.mode==='server'),counts=r.counts;
+ const r=reading(id),volume=trafficAt(id),sample=hasClip&&showSaved&&!server&&!connected&&id===68,live=connected&&r.status==='tracking'&&(r.mode==='focus'||r.mode==='server'),counts=r.counts;
  text('#agency',cams[id].dinas+'  /  CCTV');text('#name',title(id));text('#save',saved.has(id)?'★':'☆');
  text('#coords',mapped(id)?at(id).reverse().map(v=>v.toFixed(5)).join(', '):'Coordinates unavailable');
  hide('#center',!mapped(id));hide('video',!sample);if(!sample)$('video').pause();

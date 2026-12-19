@@ -62,6 +62,8 @@ class Checks(unittest.TestCase):
             self.assertEqual(regional.variant('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\na.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2\nb.m3u8\n'),'b.m3u8')
         finally:regional.SMALL_STREAMS=False
 
+    @unittest.skipUnless((WEB/'antapani.mp4').exists(),'Needs the Antapani sample clip, see README')
+
     def test_hw_decode_fallback(self):
         import traffic
         try:
@@ -110,6 +112,8 @@ class Checks(unittest.TestCase):
         for j in range(24):
             c.step(j*.15,[(.2,.35,.09,.14,0,.86)])
         self.assertEqual(sum(c.counts),0)
+
+    @unittest.skipUnless((WEB/'antapani.mp4').exists(),'Needs the Antapani sample clip, see README')
 
     def test_real_video(self):
         c=Counter([.24,.2,.72,.87])

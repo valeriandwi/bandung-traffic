@@ -19,7 +19,9 @@ CAM = json.loads((WEB/'cameras.json').read_text())
 ROAD_LINKS = json.loads((WEB/'road-links.json').read_text())
 PORT = 8765
 LOCAL = f'http://127.0.0.1:{PORT}'
-ORIGINS = {LOCAL, f'http://localhost:{PORT}', 'https://example.invalid'}
+# Extra browser origins allowed to call the local API, e.g. a hosted copy of site/dist:
+# ATLAS_ORIGINS='https://example.org https://other.example'
+ORIGINS = {LOCAL, f'http://localhost:{PORT}', *os.environ.get('ATLAS_ORIGINS', '').split()}
 WIB = dt.timezone(dt.timedelta(hours=7))
 DEFAULT = [.24,.20,.72,.87]
 LABEL = ['2W','Car','Truck','Bus']

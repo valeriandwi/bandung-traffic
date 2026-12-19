@@ -61,9 +61,22 @@ pm2 start traffic.py --name atlas --interpreter .venv/bin/python -- --detector f
 pm2 save
 ```
 
-To update, run `git pull && pm2 restart atlas`. A systemd setup is in [VPS.md](VPS.md), and multi-machine Docker monitoring is in [SERVER.md](SERVER.md).
+To update, run `git pull && pm2 restart atlas`.
+
+If you serve a copy of `site/dist` from another address and want it to talk to a local service, list that address in `ATLAS_ORIGINS`, for example `ATLAS_ORIGINS='https://example.org' .venv/bin/python traffic.py`. A systemd setup is in [VPS.md](VPS.md), and multi-machine Docker monitoring is in [SERVER.md](SERVER.md).
 
 The service listens on 127.0.0.1 only and the dashboard has no login. View it through an SSH tunnel (`ssh -N -L 8765:127.0.0.1:8765 USER@HOST`). Don't open port 8765 to the internet. If you put a reverse proxy in front to share the map, check for yourself what viewers can reach.
+
+## Sample clips
+
+The repo doesn't include camera footage. Four tests, the benchmarks and the dashboard's saved Antapani replay need two short clips from the Fly Over Antapani 01 camera (camera 68). Without them those tests are skipped and the replay is hidden.
+
+| File | What it is |
+| --- | --- |
+| `site/dist/antapani.mp4` | 60 s at 12 fps, used to train and tune the Antapani two-wheeler classifier and as the dashboard replay |
+| `antapani-test.mp4` | 40 s at 12 fps, the held-out test clip whose crossings are listed in `crossings.csv` |
+
+To use your own, record from a camera you're allowed to use, convert to 12 fps (for example `ffmpeg -i in.ts -r 12 -an antapani-test.mp4`) and put the files at those paths. `crossings.csv` only matches the original clips, so with other footage the benchmark numbers won't be comparable. Both paths are in `.gitignore`. `slot_bench.py --video` takes any local clip.
 
 ## How it works
 
@@ -105,7 +118,7 @@ The full reference for every screen, setting and measurement is in [docs/DETAILS
 ## Data sources and terms
 
 - **Cameras.** The directory lists public streams from [Pelindung](https://pelindung.bandung.go.id/) (Kota Bandung), [Dishub Kabupaten Bandung](https://dishub.bandungkab.go.id/cctv/), [ATCS Bandung Barat](https://atcs.bandungbaratkab.go.id/) and [Cimahi](https://smartcity.cimahikota.go.id/cctv), gathered via [Isola Bandung](https://isolabandung.or.id/cctv). These providers don't publish terms of use for automated analysis. Use the feeds only where you're allowed to, keep the load low, and respect the providers' wishes if they ask you to stop. The service stores aggregate counts only, with no face or plate recognition, and temporary video segments are discarded.
-- **Footage in this repo.** `site/dist/antapani.mp4`, `antapani-test.mp4` and `site/dist/poster.jpg` are short clips from the Fly Over Antapani 01 camera, kept for the benchmarks.
+- **Footage.** The repo ships no camera footage. See [Sample clips](#sample-clips) to run the benchmarks with your own.
 - **Map data.** Roads are © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under ODbL 1.0, served via [OpenFreeMap](https://openfreemap.org/) and [OpenMapTiles](https://openmaptiles.org/).
 
 ## License

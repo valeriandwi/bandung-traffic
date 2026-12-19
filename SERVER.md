@@ -1,6 +1,6 @@
 # Bandung Traffic Atlas on a Linux server
 
-The server edition runs without an open browser. No Mac process is required once deployed. The hosted ChatGPT Site remains a separate private dashboard for local Python. For server data, use the dashboard served by the Linux hub. The package itself does not provision or pay for infrastructure.
+The server edition runs without an open browser. No Mac process is required once deployed. For server data, use the dashboard served by the Linux hub. The package itself does not provision or pay for infrastructure.
 
 ## What runs
 

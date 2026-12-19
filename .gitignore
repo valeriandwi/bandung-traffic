@@ -34,3 +34,8 @@ pilot.json
 *.swp
 .idea/
 .vscode/
+
+# Camera footage is not shipped; see "Sample clips" in README.md
+/antapani-test.mp4
+/site/dist/antapani.mp4
+/site/dist/poster.jpg

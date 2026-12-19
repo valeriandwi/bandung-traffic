@@ -62,6 +62,8 @@ class DetectionTests(unittest.TestCase):
         self.assertEqual(fast.riders.tracker.match_limit,1.75)
         self.assertEqual(Antapani().riders.tracker.match_limit,1.36)
 
+    @unittest.skipUnless((WEB/'antapani.mp4').exists(),'Needs the Antapani sample clip, see README')
+
     def test_fast_model_and_workspace(self):
         model=Detector(threads=1,profile='fast')
         other=Detector(model)

@@ -22,6 +22,7 @@ class Check(unittest.TestCase):
             self.assertEqual(header[6:],m.COLUMNS)
             self.assertEqual(current,old)
             self.assertEqual(len(current),len(header))
+    @unittest.skipUnless((t.ROOT/'antapani-test.mp4').exists(),'Needs the Antapani sample clip, see README')
     def test_parallel_no_dashboard(self):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)

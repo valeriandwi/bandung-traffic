@@ -21,6 +21,7 @@ def main():
     ap.add_argument('--detector',choices=t.DETECTORS,default='fast')
     ap.add_argument('--hw-decode',action='store_true')
     opts=ap.parse_args()
+    if not opts.video.exists():ap.error(f'{opts.video} not found. Pass --video with any local clip, or see "Sample clips" in README.md')
 
     real=t.time
     clock=types.SimpleNamespace(**{k:getattr(real,k) for k in dir(real) if not k.startswith('_')})

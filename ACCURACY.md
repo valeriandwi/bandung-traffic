@@ -32,7 +32,7 @@ Counted on 19 December 2026 in daylight, before the rider rule and the 12-frames
 
 This measures the change that made the detector count riders. The detector often boxes a motorcycle's rider but not the motorcycle, so a person box moving faster than walking pace now counts as a two-wheeler.
 
-The clip is `antapani-test.mp4`, 40 seconds from Fly Over Antapani 01, with 53 motorcycle crossings reviewed by hand (times in `crossings.csv`). It was run through the general counter with an ordinary single counting line, as on cameras like Tegalega.
+The clip is `antapani-test.mp4` (not included in the repo, see [Sample clips](README.md#sample-clips)), 40 seconds from Fly Over Antapani 01, with 53 motorcycle crossings reviewed by hand (times in `crossings.csv`). It was run through the general counter with an ordinary single counting line, as on cameras like Tegalega.
 
 | Setting | Motorcycles counted (of 53) | Extras | CPU per camera |
 | --- | --- | --- | --- |

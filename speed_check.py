@@ -11,7 +11,7 @@ def main():
     for video in (WEB/'antapani.mp4',ROOT/'antapani-test.mp4'):
         cap=cv2.VideoCapture(str(video),cv2.CAP_FFMPEG,[cv2.CAP_PROP_N_THREADS,1])
         try:
-            if not cap.isOpened():raise RuntimeError(f'Cannot open {video}')
+            if not cap.isOpened():raise RuntimeError(f'Cannot open {video}. See "Sample clips" in README.md')
             i=0
             while cap.grab():
                 if i%12==0:
