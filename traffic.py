@@ -114,6 +114,22 @@ def learner(i,gate=None):
     tracker.window0=1+max((r[4] for r in rows if isinstance(r[4],int)),default=-1)
     return tracker
 
+# Angkots and other minivans have no COCO class, so the detector calls them car, bus or truck from
+# frame to frame. A bus or truck whose car score is at least ANGKOT_SHARE of its own score is counted
+# as a car, unless it is clearly bigger than a car at the same distance from the camera.
+ANGKOT_SHARE=.35
+BIG_VEHICLE=2.2
+def angkots_as_cars(hits,car_scores):
+    """Relabel minivan-like bus and truck detections as cars. car_scores holds each hit's car score."""
+    cars=[(y,w*h) for (x,y,w,h,k,p) in hits if k==1]
+    out=[]
+    for (x,y,w,h,k,p),car in zip(hits,car_scores):
+        if k in (2,3) and car>=ANGKOT_SHARE*p:
+            near=[area for cy,area in cars if abs(cy-y)<=max(.08,h/2)]
+            if not near or w*h<BIG_VEHICLE*max(near):k=1
+        out.append((x,y,w,h,k,p))
+    return out
+
 DETECTORS={'original':('yolo11n.onnx',640,640),'fast':('rect512.onnx',512,384)}
 
 class Detector:
@@ -172,13 +188,14 @@ class Detector:
         scores=rows[:,4:].max(axis=1)
         boxes=rows[:,:4].copy()
         boxes[:,:2]-=boxes[:,2:]/2
-        hits=[]
+        hits,car=[],[]
         for i in np.array(cv2.dnn.NMSBoxes(boxes.tolist(),scores.tolist(),.19,.48)).flatten():
             if cat[i] not in COCO:continue
             x,y,bw,bh=rows[i,:4]/[dw,dh,dw,dh]
             if 0<x<1 and 0<y<1:
                 hits.append((x,y,bw,bh,COCO[cat[i]],float(scores[i])))
-        return hits
+                car.append(float(rows[i,4+2]))
+        return angkots_as_cars(hits,car)
 
 class Counter:
     """Match short vehicle tracks by predicted center and size.
