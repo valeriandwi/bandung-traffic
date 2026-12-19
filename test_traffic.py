@@ -23,6 +23,20 @@ class Checks(unittest.TestCase):
         self.assertTrue(url.endswith('/a.ts?session=unit'))
         self.assertFalse(regional.permitted('https://example.org/video/no.ts'))
 
+    def test_angkots_as_cars(self):
+        from traffic import angkots_as_cars
+        car=(.2,.5,.1,.1,1,.8)
+        angkot=(.5,.5,.12,.11,3,.6)
+        bus=(.8,.52,.3,.22,3,.7)
+        truck=(.5,.2,.05,.05,2,.5)
+        out=angkots_as_cars([car,angkot,bus,truck],[.8,.3,.3,.02])
+        # A bus with a close car score becomes a car; a much bigger one at the same distance stays a bus.
+        self.assertEqual([h[4] for h in out],[1,1,3,2])
+        # With no car in view, the car score alone decides.
+        self.assertEqual(angkots_as_cars([bus],[.3])[0][4],1)
+        self.assertEqual(angkots_as_cars([bus],[.1])[0][4],3)
+        self.assertEqual(out[1][:4]+(out[1][5],),angkot[:4]+(angkot[5],))
+
     def test_atlas(self):
         from traffic import Antapani
         import numpy as np
