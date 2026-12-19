@@ -107,3 +107,21 @@ aside{top:var(--gap);bottom:var(--gap);right:var(--gap);width:var(--panel);paddi
 .dailyRoads .level{--road:#777;display:inline-flex;align-items:center;gap:5px;color:white}.dailyRoads .level:before{content:'';width:14px;height:6px;border-radius:3px;background:var(--road)}
 .dailyRoads .bar{display:flex;height:5px;width:90px;border-radius:3px;overflow:hidden;background:#ffffff14}.dailyRoads .bar i{display:block;height:100%}
 #daily details{margin-top:14px;font-size:.88rem}#daily summary{cursor:pointer;color:var(--y);font-weight:650}
+/* Phones: the legend sits under the map instead of over it, and the header fits 360 px. */
+select,input,button,.regions select,#dailyDay{font-family:Manrope,system-ui,-apple-system,"Segoe UI",sans-serif}
+@media(max-width:760px){
+.key{position:relative;inset:auto;top:auto!important;bottom:auto;left:auto;width:auto;max-width:none;margin:10px 12px 0;z-index:1}
+.keyTitle{flex-wrap:wrap;row-gap:6px}
+.modeSwitch button,#tagToggle,#vehicleToggle{min-height:32px}
+aside{margin-top:10px}
+#daily{padding:18px 16px;width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
+.dailyTotal{flex-wrap:wrap;row-gap:0}.dailyTotal strong{font-size:2rem}
+.dailyRoads .detail{flex-wrap:wrap;row-gap:4px}
+}
+@media(max-width:430px){
+header{padding:0 10px}header .group{gap:5px}
+header .group button{padding:6px 9px;font-size:.76rem}
+header .circle{width:30px;height:30px}header .circle.wide{width:auto;padding:0 10px}
+.brand{font-size:1.02rem;gap:4px}.brand svg{width:28px;height:28px}
+.nav{right:12px}.nav button{padding:7px 9px}
+}

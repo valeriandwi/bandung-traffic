@@ -26,7 +26,7 @@ function show(){
  for(const r of roads){
   const li=document.createElement('li');
   const bar=r.share?`<span class="bar">${Object.keys(COLOR).map(l=>`<i style="width:${r.share[l]}%;background:${COLOR[l]}"></i>`).join('')}</span>`:'';
-  li.innerHTML=`<span class="rank">${r.rank}</span><span class="name"></span><span class="volume">${r.vehicles==null?'—':fmt(r.vehicles)+'/day'}</span><span class="detail">${r.level?`<span class="level" style="--road:${COLOR[r.level]}">${NAME[r.level]}</span>${bar}<span>${r.readings} readings</span>`:'<span>No congestion reading</span>'}<span>${r.cameras.length} camera${r.cameras.length>1?'s':''}</span></span>`;
+  li.innerHTML=`<span class="rank">${r.rank}</span><span class="name"></span><span class="volume">${r.vehicles==null?'—':fmt(r.vehicles)+'/day'}</span><span class="detail">${r.level?`<span class="level" style="--road:${COLOR[r.level]}">${NAME[r.level]}</span>${bar}<span>${r.readings} reading${r.readings===1?'':'s'}</span>`:'<span>No congestion reading</span>'}<span>${r.cameras.length} camera${r.cameras.length>1?'s':''}</span></span>`;
   li.querySelector('.name').textContent=r.road;
   list.append(li);
  }

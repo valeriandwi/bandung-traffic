@@ -523,6 +523,12 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a):pass
     def allowed(self):
         return self.headers.get('Host') in ('127.0.0.1:8765','localhost:8765') and self.headers.get('Origin',LOCAL) in ORIGINS
+    def static(self,path):
+        """A page file that any origin may load, such as the font a public proxy's page requests."""
+        name=path.lstrip('/') or 'index.html'
+        return self.command=='GET' and '/' not in name and (WEB/name).is_file()
+    def host_allowed(self):
+        return self.headers.get('Host') in ('127.0.0.1:8765','localhost:8765')
     def send(self,obj=b'',mime='application/json',code=200):
         if not isinstance(obj,bytes):obj=json.dumps(obj).encode()
         self.send_response(code)
@@ -572,8 +578,9 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError,KeyError,TypeError):self.send(code=400)
     def do_GET(self):
         global heartbeat
-        if not self.allowed():return self.send(code=403)
         path=urlsplit(self.path).path
+        # Browsers send Origin with font requests, so page files only need a local Host.
+        if not self.allowed() and not (self.static(path) and self.host_allowed()):return self.send(code=403)
         if path=='/status':
             if self.headers.get('Sec-Fetch-Dest','empty')=='empty':heartbeat=time.monotonic()
             with LOCK:
