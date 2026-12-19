@@ -45,6 +45,35 @@ class Checks(unittest.TestCase):
                 c.step(j*.1,[(.4+j*step,.5,.05,.12,0,.8)])
             self.assertEqual(sum(c.counts),expected,step)
 
+    def test_small_streams(self):
+        import regional
+        raw=('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720\nhd.m3u8\n'
+             '#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360\nsd.m3u8\n'
+             '#EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=426x240\nlow.m3u8\n'
+             '#EXT-X-STREAM-INF:BANDWIDTH=1200000,RESOLUTION=640x360\nsd-high.m3u8\n')
+        try:
+            regional.SMALL_STREAMS=False
+            self.assertEqual(regional.variant(raw),'sd-high.m3u8')
+            regional.SMALL_STREAMS=True
+            self.assertEqual(regional.variant(raw),'sd-high.m3u8')
+            self.assertEqual(regional.variant(raw.replace('sd-high','hd2').replace('1200000,RESOLUTION=640x360','4000000,RESOLUTION=1920x1080')),'sd.m3u8')
+            self.assertEqual(regional.variant('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=426x240\nlow.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=200000,RESOLUTION=320x180\ntiny.m3u8\n'),'low.m3u8')
+            # Without resolutions the last listed stream is kept.
+            self.assertEqual(regional.variant('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\na.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2\nb.m3u8\n'),'b.m3u8')
+        finally:regional.SMALL_STREAMS=False
+
+    def test_hw_decode_fallback(self):
+        import traffic
+        try:
+            for flag in (False,True):
+                traffic.HW_DECODE=flag
+                cap=traffic.open_video(str(WEB/'antapani.mp4'))
+                n=0
+                while n<30 and cap.grab():n+=1
+                cap.release()
+                self.assertEqual(n,30)
+        finally:traffic.HW_DECODE=False
+
     def test_atlas(self):
         from traffic import Antapani
         import numpy as np

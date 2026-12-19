@@ -335,6 +335,15 @@ def fetch(url,maxbytes):
 def latest(i):
     return regional.latest(CAM[i],fetch)
 
+# Decode on the video chip when OpenCV's FFmpeg build supports it (--hw-decode).
+HW_DECODE=False
+def open_video(path):
+    if HW_DECODE:
+        cap=cv2.VideoCapture(path,cv2.CAP_FFMPEG,[cv2.CAP_PROP_N_THREADS,1,cv2.CAP_PROP_HW_ACCELERATION,cv2.VIDEO_ACCELERATION_ANY])
+        if cap.isOpened():return cap
+        cap.release()
+    return cv2.VideoCapture(path,cv2.CAP_FFMPEG,[cv2.CAP_PROP_N_THREADS,1])
+
 def active():
     return not paused and (continuous or (heartbeat>0 and time.monotonic()-heartbeat<25))
 def stamp():
@@ -393,7 +402,7 @@ def segments(i,mode,model,external=None,sink=None):
                 continue
             f.write(payload);f.flush()
             del payload
-            cap=cv2.VideoCapture(f.name,cv2.CAP_FFMPEG,[cv2.CAP_PROP_N_THREADS,1])
+            cap=open_video(f.name)
             fps=cap.get(cv2.CAP_PROP_FPS)
             if not 1<=fps<=100:fps=25.
             duration=cap.get(cv2.CAP_PROP_FRAME_COUNT)/fps
@@ -613,7 +622,7 @@ def saver():
         except Exception as ex:print('Could not save readings:',ex,flush=True)
 
 def main():
-    global rotating,selected,continuous,slots,pool,fleet_mode,history,BACKGROUND_RATE
+    global rotating,selected,continuous,slots,pool,fleet_mode,history,BACKGROUND_RATE,HW_DECODE
     ap=argparse.ArgumentParser()
     ap.add_argument('--database',type=Path,default=history,help='SQLite history and calibration file (default: counts.sqlite in this folder)')
     ap.add_argument('--detector',choices=DETECTORS,default='fast',help='Image size for vehicle detection')
@@ -623,7 +632,11 @@ def main():
     ap.add_argument('--fleet-dir',type=Path,help='Optional shared folder for multi-machine counts')
     ap.add_argument('--camera',type=int,default=68,help='Initial camera index')
     ap.add_argument('--dense',action='store_true',help='Analyse background feeds at 12 frames per second for more motorcycles, with fewer slots')
+    ap.add_argument('--hw-decode',action='store_true',help='Decode video on the GPU when OpenCV supports it, otherwise fall back to the CPU')
+    ap.add_argument('--small-streams',action='store_true',help='Pick the smallest listed stream that still fills the detector input')
     opts=ap.parse_args()
+    HW_DECODE=opts.hw_decode
+    regional.SMALL_STREAMS=opts.small_streams
     if opts.dense:
         BACKGROUND_RATE=DENSE_RATE
         live.BACKGROUND_STRIDE=DENSE_STRIDE
