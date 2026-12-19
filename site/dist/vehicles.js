@@ -37,12 +37,15 @@ const Vehicles=(()=>{
  function sample(counts,seconds,level){
   if(!Array.isArray(counts)||counts.length<4||!(seconds>=MIN_SECONDS))return null;
   const c=[0,1,2,3].map(j=>Math.max(0,+counts[j]||0)+Math.max(0,+counts[j+4]||0)),total=c[0]+c[1]+c[2]+c[3];
-  return {flow:total/seconds,moto:total?c[0]/total:0,heavy:total?(c[2]+c[3])/total:0,speed:SPEED[level]??SPEED.volume}
+  return {flow:total/seconds,moto:total?c[0]/total:0,heavy:total?(c[2]+c[3])/total:0,levelKey:Object.hasOwn(SPEED,level)?level:"volume",speed:SPEED[level]??SPEED.volume}
  }
  function average(list){
   if(!list.length)return null;
   const s=k=>list.reduce((a,c)=>a+c[k],0)/list.length;
-  return {flow:s('flow'),moto:s('moto'),heavy:s('heavy'),speed:s('speed')}
+  const speed=s('speed');
+  const measured=list.filter(e=>e.levelKey&&e.levelKey!=='volume');
+  const levelKey=measured.length?measured.reduce((a,b)=>Math.abs(a.speed-speed)<=Math.abs(b.speed-speed)?a:b).levelKey:'volume';
+  return {levelKey,flow:s('flow'),moto:s('moto'),heavy:s('heavy'),speed}
  }
 
  // Road graph from map lines. Points closer than about a metre are one node; loose ends join the nearest node
@@ -134,13 +137,22 @@ const Vehicles=(()=>{
   return links
  }
 
- // Vehicles on a link, each direction: flow × time to drive it. Each half drives at its own camera's speed,
- // so the slow half is denser, as real queues are. Capped at one vehicle per GAP metres per direction.
+ // Crossings describe throughput. A green road with a high rate still needs generous headways.
+ // The display uses illustrative spacing in metres, never fed back into measured counts.
+ const SPACING={moving:75,slow:36,heavy:18,stopped:GAP,volume:26};
+ function density(e){
+  const level=e.levelKey||'volume';
+  const floor=level==='stopped'?1/16:level==='heavy'?1/32:0;
+  return Math.min(1/SPACING[level],Math.max(floor,e.flow/(2*e.speed)))
+ }
  function plan(s,split,ea,eb){
   if(!ea||!eb||!(s.length>8))return null;
   const la=Math.min(Math.max(split,0),s.length),lb=s.length-la,T=la/ea.speed+lb/eb.speed;
-  const flow=(ea.flow+eb.flow)/4;  // both cameras count both directions; this is one direction
-  const n=Math.min(Math.floor(s.length/GAP),Math.round(flow*T));
+  // A continuous stream spends more time at its slower end. Limit its arrival rate
+  // so neither half exceeds its spacing limit, even on a green-to-red transition.
+  const cap=e=>e.speed/SPACING[e.levelKey||'volume'];
+  const rate=Math.min(la?cap(ea):Infinity,lb?cap(eb):Infinity);
+  const n=Math.min(Math.floor(T*rate),Math.round(la*density(ea)+lb*density(eb)));
   return n?{n,la,lb,va:ea.speed,vb:eb.speed,T,moto:(ea.moto+eb.moto)/2,heavy:(ea.heavy+eb.heavy)/2}:null
  }
  // Distance travelled after time tau from one end, moving at v1 for l1 metres then at v2.
@@ -155,20 +167,109 @@ const Vehicles=(()=>{
   const out=[];
   for(let d=0;d<2;d++)for(let k=0;k<p.n;k++){
    if(share<1&&hash(seed+d,k+.25)>share)continue;
-   const tau=((hash(seed+d,k)+t/p.T)%1)*p.T;
+   // Even headways keep adjacent models from piling up on the same point.
+   const tau=(((k+hash(seed+d,0))/p.n+t/p.T)%1)*p.T;
    const m=d?s.length-travel(tau,p.lb,p.vb,p.va):travel(tau,p.la,p.va,p.vb);
    const at=along(s,m/s.length),pick=hash(k,seed+d+.5);
    out.push({...at,bearing:(at.bearing+(d?180:0))%360,end:m<p.la?0:1,kind:pick<p.moto?'moto':pick<p.moto+p.heavy?'bus':'car'})
   }
   return out
  }
- const api={SPEED,hash,metres,shape,along,cut,sample,average,graph,network,plan,travel,thin,positions};
+
+ // Model axes are forward, right and up. All sizes are fractions of one car length.
+ const COLORS={car:[.96,.98,1],moto:[1,.78,.12],bus:[.36,.69,1]};
+ const SIZE={car:[1,.44,.34],moto:[.51,.18,.36],bus:[1.84,.55,.61]};
+ function vehicleMesh(kind,detail){
+  const vertices=[],paint=COLORS[kind],[l,w,h]=SIZE[kind];
+  const glass=[.15,.31,.44],rubber=[.055,.07,.1],lamp=[1,.98,.69],red=[1,.12,.06];
+  function face(a,b,c,d,color,light=1){
+   for(const p of [a,b,c,a,c,d])vertices.push(...p,color[0]*light,color[1]*light,color[2]*light)
+  }
+  function ring(x,z,len,wid){
+   return [[x-len/2,-wid/2,z],[x+len/2,-wid/2,z],[x+len/2,wid/2,z],[x-len/2,wid/2,z]]
+  }
+  function body(x,z,len,wid,height,color,roof=color,taper=1,shift=0){
+   const bottom=ring(x,z,len,wid),top=ring(x+shift,z+height,len*taper,wid*taper);
+   for(let i=0;i<4;i++){
+    const j=(i+1)%4;
+    face(bottom[i],bottom[j],top[j],top[i],color,[.71,.87,.55,.64][i])
+   }
+   face(...top,roof)
+  }
+  if(detail==='flat')face(...ring(0,.005,l,w),paint);
+  else if(detail==='small'){
+   body(0,.01,l,w,h,paint,paint,.78)
+  }else{
+   // Contact shadow, tyres and windows remain legible when the camera is pitched.
+   face(...ring(-.025,.002,l*1.04,w*1.14),[.06,.08,.1]);
+   if(kind==='moto'){
+    for(const x of [-.18,.18])body(x,.008,.135,.072,.128,rubber,rubber,.84);
+    body(0,.09,.39,.114,.105,paint,paint,.86);
+    body(.12,.17,.045,.205,.04,rubber);
+    body(-.03,.155,.19,.157,.136,paint,paint,.8,.043);
+    body(.042,.275,.133,.134,.109,rubber,paint,.77);
+    body(.196,.154,.03,.073,.045,lamp);
+    body(-.196,.13,.024,.083,.045,red)
+   }else{
+    const bus=kind==='bus';
+    for(const side of [-1,1])for(const x of [-.32*l,.32*l]){
+     const y=side*(w/2-.026),r=bus?.089:.073;
+     const wheel=a=>[x+r*Math.cos(a),y+side*.034,r+.006+r*Math.sin(a)];
+     for(let j=0;j<8;j++){
+      const p=wheel(j*Math.PI/4),q=wheel((j+1)*Math.PI/4);
+      face(p,q,[x,y+side*.034,r+.006],[x,y+side*.034,r+.006],rubber)
+     }
+    }
+    body(0,.047,l,w,bus?.223:.135,paint,paint,.982);
+    if(bus){
+     body(0,.27,1.8,.54,.28,glass,paint);
+     body(0,.55,1.84,.55,.055,paint);
+     for(let k=-3;k<=3;k++)body(k*.225,.27,.027,.55,.28,paint);
+     body(-.25,.605,.53,.29,.036,[.78,.85,.94])
+    }else{
+     body(-.048,.182,.704,.41,.155,glass,paint,.66,-.034);
+     body(-.073,.183,.036,.413,.151,paint,paint,.68)
+    }
+    for(const side of [-1,1]){
+     const offset=side*w*.33;
+     for(const [x,col] of [[l/2+.002,lamp],[-l/2-.002,red]]){
+      const y=offset-.043;
+      face([x,y,.1],[x,y+.086,.1],[x,y+.086,.155],[x,y,.155],col)
+     }
+    }
+   }
+  }
+  return new Float32Array(vertices)
+ }
+ // Camera links can share a street. Keep one stream on each side, preserving opposite lanes.
+ function laneSpace(unit){
+  const cells=new Map(),cell=unit*2;
+  return (x,y,fx,fy,length)=>{
+   const ix=Math.floor(x/cell),iy=Math.floor(y/cell);
+   const key=(a,b)=>a*1000000+b;
+   for(let i=ix-1;i<=ix+1;i++)for(let j=iy-1;j<=iy+1;j++){
+    const group=cells.get(key(i,j));
+    if(!group)continue;
+    for(const v of group){
+     const dx=x-v.x,dy=y-v.y;
+     if(Math.abs(dx*fy-dy*fx)<unit*.56&&Math.abs(dx*fx+dy*fy)<unit*((length+v.length)/2+.14))return false
+    }
+   }
+   const k=key(ix,iy);
+   if(!cells.has(k))cells.set(k,[]);
+   cells.get(k).push({x,y,length});
+   return true
+  }
+ }
+ function inView(M,x,y){
+  const w=M[3]*x+M[7]*y+M[15];
+  return w>0&&Math.abs(M[0]*x+M[4]*y+M[12])<=w&&Math.abs(M[1]*x+M[5]*y+M[13])<=w
+ }
+ const api={laneSpace,inView,vehicleMesh,density,SPEED,hash,metres,shape,along,cut,sample,average,graph,network,plan,travel,thin,positions};
  if(typeof document==='undefined')return api;
 
  // Browser part. The network is built from the road tiles the map has loaded, kept between visits,
  // and rebuilt as more of the city loads. The Leaflet fallback has no network.
- const COLOR={car:[.93,.95,.96],moto:[1,.82,.25],bus:[.5,.7,1]};
- const SIZE={car:[1,.46],moto:[.55,.24],bus:[1.9,.56]};
  const NAME={car:'Car',moto:'Motorcycle',bus:'Truck or bus'};
  const ROADS=['motorway','trunk','primary','secondary','tertiary'];
  const CACHE='atlas-network-v1';
@@ -176,7 +277,7 @@ const Vehicles=(()=>{
  const budget=()=>matchMedia('(max-width:760px)').matches?1800:5000;
  const saved=localStorage.getItem('atlas-vehicles');
  let on=saved?saved==='on':!matchMedia('(prefers-reduced-motion: reduce)').matches;
- let links=[],est=[],city=null,store=new Map(),built=0,building=0,drawn=[],label=0,pending=0,hover=false,data=new Float32Array(0);
+ let links=[],est=[],city=null,store=new Map(),built=0,building=0,drawn=[],label=0,pending=0,hover=false;
  const seen=l=>l.as.some(inRegion)||l.bs.some(inRegion);
  const list=()=>typeof cams!=='undefined'?cams:[];
  const byKey=()=>{const m=new Map();list().forEach((c,i)=>m.set(c.id||c.cctv_name,i));return m};
@@ -241,9 +342,9 @@ const Vehicles=(()=>{
   });
   assign();draw()
  }
- // Collect main roads from the loaded tiles into one store; overview zooms only, so detail stays even.
+ // Collect main roads from the loaded tiles at startup and after the viewport changes.
  function collect(){
-  if(!ready||!map.getSource('city')||map.getZoom()>14.5)return;
+  if(!ready||!map.getSource('city'))return;
   for(const f of map.querySourceFeatures('city',{sourceLayer:'transportation'})){
    if(!ROADS.includes(f.properties.class))continue;
    const g=f.geometry,lines=g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[];
@@ -253,7 +354,7 @@ const Vehicles=(()=>{
     if(!store.has(key))store.set(key,line.map(p=>[+p[0].toFixed(6),+p[1].toFixed(6)]))
    }
   }
-  if(store.size>built*1.03+20&&!building)building=setTimeout(build,60)
+  if(store.size>built+Math.min(20,Math.floor(built*.03))&&!building)building=setTimeout(build,60)
  }
  function build(){
   building=0;built=store.size;
@@ -266,65 +367,131 @@ const Vehicles=(()=>{
   use(raw);
   try{localStorage.setItem(CACHE,JSON.stringify(raw.map(l=>({...l,coords:l.coords.map(p=>[+p[0].toFixed(6),+p[1].toFixed(6)]),split:Math.round(l.split)}))))}catch{}
  }
- const VS='attribute vec2 a_pos;attribute vec4 a_color;uniform mat4 u_matrix;varying vec4 v_color;void main(){gl_Position=u_matrix*vec4(a_pos,0.,1.);v_color=a_color;}';
- const FS='precision mediump float;varying vec4 v_color;void main(){gl_FragColor=vec4(v_color.rgb*v_color.a,v_color.a);}';
- const layer={id:'vehicles',type:'custom',renderingMode:'2d',
+ // The GPU reuses one mesh per class and detail level. Only pose and opacity change each frame.
+ const VS=`#version 300 es
+ layout(location=0) in vec3 vertex;
+ layout(location=1) in vec3 color;
+ layout(location=2) in vec4 pose;
+ layout(location=3) in float fade;
+ uniform mat4 projection;
+ uniform float scale;
+ out vec4 tint;
+ void main(){
+   vec2 forward=pose.zw;
+   vec2 offset=vertex.x*forward+vertex.y*vec2(-forward.y,forward.x);
+   gl_Position=projection*vec4(pose.xy+offset*scale,vertex.z*scale,1.);
+   tint=vec4(color*fade,fade);
+ }`;
+ const FS=`#version 300 es
+ precision mediump float;
+ in vec4 tint;
+ out vec4 pixel;
+ void main(){pixel=tint;}`;
+ function makeProgram(gl){
+  const program=gl.createProgram();
+  for(const [type,src] of [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,FS]]){
+   const shader=gl.createShader(type);
+   gl.shaderSource(shader,src);gl.compileShader(shader);
+   if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));
+   gl.attachShader(program,shader);gl.deleteShader(shader)
+  }
+  gl.linkProgram(program);
+  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+  return program
+ }
+ function makeBatch(gl,kind){
+  const vao=gl.createVertexArray(),mesh=gl.createBuffer(),poses=gl.createBuffer(),ranges={};
+  const verts=[];
+  for(const detail of ['flat','small','full']){
+   const shape=vehicleMesh(kind,detail);
+   ranges[detail]=[verts.length/6,shape.length/6];verts.push(...shape)
+  }
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER,mesh);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(verts),gl.STATIC_DRAW);
+  for(const i of [0,1]){
+   gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,3,gl.FLOAT,false,24,12*i)
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER,poses);
+  for(const i of [2,3]){
+   gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,i===2?4:1,gl.FLOAT,false,20,i===2?0:16);
+   gl.vertexAttribDivisor(i,1)
+  }
+  gl.bindVertexArray(null);
+  return {vao,mesh,poses,ranges,data:new Float32Array(5*128),used:0}
+ }
+ const layer={id:'vehicles',type:'custom',renderingMode:'3d',
   onAdd(m,gl){
-   const make=(type,src)=>{const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);return s};
-   this.program=gl.createProgram();
-   gl.attachShader(this.program,make(gl.VERTEX_SHADER,VS));gl.attachShader(this.program,make(gl.FRAGMENT_SHADER,FS));gl.linkProgram(this.program);
-   this.pos=gl.getAttribLocation(this.program,'a_pos');this.color=gl.getAttribLocation(this.program,'a_color');
-   this.matrix=gl.getUniformLocation(this.program,'u_matrix');this.buffer=gl.createBuffer()
+   this.program=makeProgram(gl);
+   this.projection=gl.getUniformLocation(this.program,'projection');
+   this.scale=gl.getUniformLocation(this.program,'scale');
+   this.batches=Object.fromEntries(Object.keys(SIZE).map(k=>[k,makeBatch(gl,k)]))
+  },
+  onRemove(m,gl){
+   for(const b of Object.values(this.batches)){
+    gl.deleteVertexArray(b.vao);gl.deleteBuffer(b.mesh);gl.deleteBuffer(b.poses)
+   }
+   gl.deleteProgram(this.program)
   },
   render(gl,args){
    drawn=[];
    if(!on||!links.length)return count(0);
    const zoom=map.getZoom(),b=map.getBounds().toArray(),t=performance.now()/1000;
    const visible=links.filter(l=>l.plan&&seen(l)&&l.box[2]>=b[0][0]&&l.box[0]<=b[1][0]&&l.box[3]>=b[0][1]&&l.box[1]<=b[1][1]);
+   const ctr=map.getCenter(),cx=mx(ctr.lng),cy=my(ctr.lat),world=512*2**zoom;
+   const metre=1/(40075016.69*Math.cos(ctr.lat*Math.PI/180));
+   const unit=Math.max(4.5*metre,Math.min(32,Math.max(2.8,13*2**((zoom-15)*.5)))/world);
+   const detail=map.getPitch()<.5?'flat':unit*world<8?'small':'full';
+   // Rebase in double precision before uploading the matrix, keeping street-level motion smooth.
+   const M=args.defaultProjectionData.mainMatrix,T=new Float32Array(M);
+   for(let k=0;k<4;k++)T[12+k]=M[k]*cx+M[4+k]*cy+M[12+k];
+   const place=laneSpace(unit);
    const share=thin(visible.map(l=>l.plan),budget());
-   // Vehicle length in screen pixels grows with zoom; one pixel is 1/(512·2^zoom) of the world.
-   const px=Math.min(30,Math.max(2.6,7*2**(zoom-14))),unit=px/(512*2**zoom);
-   const ctr=map.getCenter(),c={x:mx(ctr.lng),y:my(ctr.lat)};
-   let need=0;for(const l of visible)need+=Math.ceil(2*l.plan.n*share+2)*36;
-   if(data.length<need)data=new Float32Array(need*1.5|0);
-   let o=0;
+   for(const batch of Object.values(this.batches))batch.used=0;
    for(const l of visible){
-    for(const v of positions(l.seed,l.s,l.plan,t,share)){
-     if(o+36>data.length)break;
-     const e=v.end?l.eb:l.ea,fade=e.guess?.4:e.held?.5:1;
-     const m={x:mx(v.lng),y:my(v.lat)},[len,wid]=SIZE[v.kind],col=COLOR[v.kind];
-     const a=v.bearing*Math.PI/180,fx=Math.sin(a),fy=-Math.cos(a),L=len*unit/2,W=wid*unit/2;
-     // Keep left: half a lane to the left of the heading.
-     const x=m.x-c.x+fy*unit*.35,y=m.y-c.y-fx*unit*.35;
-     const p=[x+fx*L-fy*W,y+fy*L+fx*W,x+fx*L+fy*W,y+fy*L-fx*W,x-fx*L+fy*W,y-fy*L-fx*W,x-fx*L-fy*W,y-fy*L+fx*W];
-     for(const q of [0,1,2,0,2,3]){data[o++]=p[q*2];data[o++]=p[q*2+1];data[o++]=col[0];data[o++]=col[1];data[o++]=col[2];data[o++]=fade}
-     drawn.push([m.x,m.y,v.kind,l,v.end])
+    const p=l.plan;
+    // At distant zooms the models are enlarged for visibility. Leave space between them.
+    const distance=p.T*Math.min(p.va,p.vb);
+    const spacing=distance/p.n+Math.max(0,unit/metre*1.6-GAP);
+    const n=Math.max(1,Math.round(distance/spacing));
+    for(const v of positions(l.seed,l.s,n===p.n?p:{...p,n},t,share)){
+     const e=v.end?l.eb:l.ea,a=v.bearing*Math.PI/180,fx=Math.sin(a),fy=-Math.cos(a);
+     const x=mx(v.lng)+fy*unit*.35,y=my(v.lat)-fx*unit*.35;
+     if(!inView(T,x-cx,y-cy)||!place(x-cx,y-cy,fx,fy,SIZE[v.kind][0]))continue;
+     const batch=this.batches[v.kind];
+     if(batch.used===batch.data.length){
+      const next=new Float32Array(batch.data.length*2);next.set(batch.data);batch.data=next
+     }
+     const data=batch.data,o=batch.used;
+     data[o]=x-cx;data[o+1]=y-cy;data[o+2]=fx;data[o+3]=fy;
+     data[o+4]=e.guess?.42:e.held?.55:1;batch.used+=5;
+     drawn.push([x,y,v.kind,l,v.end])
     }
    }
    count(drawn.length);
-   if(!drawn.length)return;
-   // Draw relative to the map centre so float precision holds at street zoom: M·T(c).
-   const M=args.defaultProjectionData?.mainMatrix||args.modelViewProjectionMatrix,T=new Float32Array(16);
-   for(let k=0;k<16;k++)T[k]=M[k];
-   for(let k=0;k<4;k++)T[12+k]=M[k]*c.x+M[4+k]*c.y+M[12+k];
+   if(!drawn.length&&!visible.length)return;
    gl.useProgram(this.program);
-   gl.uniformMatrix4fv(this.matrix,false,T);
-   gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);
-   gl.bufferData(gl.ARRAY_BUFFER,data.subarray(0,o),gl.DYNAMIC_DRAW);
-   gl.enableVertexAttribArray(this.pos);gl.vertexAttribPointer(this.pos,2,gl.FLOAT,false,24,0);
-   gl.enableVertexAttribArray(this.color);gl.vertexAttribPointer(this.color,4,gl.FLOAT,false,24,8);
+   gl.uniformMatrix4fv(this.projection,false,T);gl.uniform1f(this.scale,unit);
    gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-   gl.drawArrays(gl.TRIANGLES,0,o/6);
+   for(const batch of Object.values(this.batches)){
+    if(!batch.used)continue;
+    gl.bindVertexArray(batch.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER,batch.poses);
+    gl.bufferData(gl.ARRAY_BUFFER,batch.data.subarray(0,batch.used),gl.DYNAMIC_DRAW);
+    const [first,size]=batch.ranges[detail];
+    gl.drawArraysInstanced(gl.TRIANGLES,first,size,batch.used/5)
+   }
+   gl.bindVertexArray(null);
    map.triggerRepaint()
   }
  };
  // The counter updates twice a second so the text doesn't flicker.
  function count(n){
   const t=performance.now();
-  if(t-label<500)return;
+  if(label&&t-label<500)return;
   label=t;
   const shown=links.filter(seen),linked=new Set(shown.flatMap(l=>[...l.as,...l.bs]).filter(i=>inRegion(i)));
-  document.querySelector('#vehicleCount').textContent=(on?n.toLocaleString('en-US')+' vehicles · ':'')+linked.size+' cameras linked · '+shown.length+' links'
+  document.querySelector('#vehicleCount').textContent=(on?n.toLocaleString('en-US')+' simulated · ':'')+linked.size+' cameras linked · '+shown.length+' links'
  }
  function nearest(e){
   const m={x:mx(e.lngLat.lng),y:my(e.lngLat.lat)},reach=12/(512*2**map.getZoom());
@@ -334,8 +501,8 @@ const Vehicles=(()=>{
  }
  function describe([,,kind,l,end]){
   const e=end?l.eb:l.ea,i=e.i,j=(end?l.ea:l.eb).i;
-  const per=Math.max(1,Math.round(e.flow*60/2));
-  return [NAME[kind],'between '+title(i)+' and '+title(j),'about '+per+'/min each way',e.level,
+  const per=Math.round(e.flow*60);
+  return ['Simulated '+NAME[kind].toLowerCase(),'between '+title(i)+' and '+title(j),'about '+per+' crossings/min',e.level,
    e.guess?'city average, no reading':'from '+title(i),e.held?'last reading':''].filter(Boolean).join(' · ')
  }
  let moved=0;
@@ -353,7 +520,10 @@ const Vehicles=(()=>{
    map.getCanvas().style.cursor='pointer'
   });
   map.on('mouseleave','network',()=>{if(!hover){map.getCanvas().style.cursor='';tip?.remove()}});
-  map.on('idle',()=>{if(!pending)pending=setTimeout(()=>{pending=0;collect()},150)});
+  // A continuously repainted vehicle layer may never emit idle.
+  const schedule=()=>{if(!pending)pending=setTimeout(()=>{pending=0;collect()},250)};
+  map.on('moveend',schedule);
+  map.on('sourcedata',e=>{if(e.sourceId==='city'&&e.isSourceLoaded)schedule()});
   map.on('mousemove',e=>{
    if(moved)return;
    moved=requestAnimationFrame(()=>{

@@ -264,7 +264,11 @@ async function start(){
  if(h){h.textContent='Continuous monitoring';h.nextElementSibling.textContent='Workers monitor assigned feeds even when this page is closed. The map shows recent video measurements that expire after 45 seconds. Unavailable cameras retry automatically.';h.nextElementSibling.nextElementSibling.textContent='The history export contains hourly aggregates for today and yesterday in WIB. Gaps mean segments were skipped or unavailable.'}
  modal.querySelectorAll('a[href^="http://127."]').forEach(e=>e.remove());
 }
-await status(true);
+// The hosted copy can show the dated simulation without a local Python connection.
+if(local||localStorage.getItem('atlas-engine'))await status(true);
+if(!local&&!connected&&Object.keys(archive).length){
+ showSaved=true;render();refreshMap()
+}
  const poll=()=>{if(!showSaved&&Date.now()>=retryAt)status(!connected)};
  setInterval(poll,server?3000:1600);setInterval(frame,server?1000:200);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(connected&&Date.now()-receivedAt>45000)lost();poll()}})

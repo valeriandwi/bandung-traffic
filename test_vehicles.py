@@ -31,7 +31,23 @@ out.kinds=[...new Set(pos.map(v=>v.kind))].sort();
 out.travel=[V.travel(10,100,5,1),V.travel(30,100,5,1)];
 out.thin=[V.thin([{n:10},{n:5}],100),V.thin([{n:10},{n:15}],25)];
 out.thinned=V.positions(7,s,p,t,.25).length;
-out.jam=V.plan(s,ab.split,{...ea,flow:50},{...eb,flow:50}).n;
+const levels=['moving','slow','heavy','stopped'];
+out.spacing=levels.map(level=>{
+ const e=V.average([V.sample([6,6,0,0],12,level)]);
+ return V.plan(s,ab.split,e,e).n
+});
+const gridlock=V.sample([0,0,0,0],12,'stopped'),empty=V.sample([0,0,0,0],12,'moving');
+out.queue=V.plan(s,ab.split,gridlock,gridlock).n;out.empty=V.plan(s,ab.split,empty,empty);
+const jam=V.sample([500,0,0,0],12,'stopped');
+out.jam=V.plan(s,ab.split,jam,jam).n;
+const place=V.laneSpace(1),identity=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+out.lanes=[place(0,.35,1,0,1),place(.5,.35,1,0,1),place(0,-.35,-1,0,1),place(2,.35,1,0,1)];
+out.visible=[V.inView(identity,.4,.7),V.inView(identity,-2,0),V.inView(identity,0,1.1)];
+out.mesh=['car','moto','bus'].map(kind=>['flat','small','full'].map(detail=>{
+ const m=V.vehicleMesh(kind,detail);
+ if(m.length%18||!m.every(Number.isFinite))throw Error('Invalid mesh');
+ return [m.length/18,new Set(m.filter((_,i)=>i%6===2)).size]
+}));
 // City scale: a 120 x 120 street grid (about 13 km across) with 500 cameras.
 const grid=[];
 for(let k=0;k<120;k++){const a=[],b=[];for(let j=0;j<120;j++){a.push([107.5+j*.001,-6.95+k*.001]);b.push([107.5+k*.001,-6.95+j*.001])}grid.push(a,b)}
@@ -87,6 +103,23 @@ class Vehicles(unittest.TestCase):
         self.assertEqual(r['jam'], int(r['ab']['length']//9))
         self.assertEqual(r['thin'], [1, .5])
         self.assertLess(r['thinned'], r['count']*.4)
+
+    def test_clear_roads_are_sparse_and_congested_roads_queue(self):
+        counts = self.r['spacing']
+        self.assertTrue(all(a < b for a, b in zip(counts, counts[1:])))
+        self.assertIsNone(self.r['empty'])
+        self.assertGreater(self.r['queue'], 0)
+
+    def test_shared_links_and_viewport(self):
+        self.assertEqual(self.r['lanes'], [True, False, True, True])
+        self.assertEqual(self.r['visible'], [True, False, False])
+
+    def test_vehicle_mesh_detail_and_height(self):
+        for flat, small, full in self.r['mesh']:
+            self.assertEqual(flat, [2, 1])
+            self.assertGreater(small[1], 1)
+            self.assertGreater(full[1], 3)
+            self.assertGreater(full[0], small[0])
 
     def test_city_scale_is_fast(self):
         big = self.r['big']
