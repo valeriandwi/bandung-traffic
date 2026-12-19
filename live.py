@@ -305,6 +305,9 @@ class CameraPool:
         if self.model is None:self.model=self.env['Detector'](threads=1)
         asyncio.run(self.run())
 
+# Fewest analysed frames between detector runs, for the selected camera and for background slots.
+FOCUS_STRIDE, BACKGROUND_STRIDE = 2, 3
+
 class Interframe:
     """Follow detected boxes over a few real frames using forward/backward optical flow."""
     def __init__(self):
@@ -371,7 +374,7 @@ class Interframe:
             self.empty_reference=None if self.hits or focused else small
             self.since_detection=0
             self.cost=.6*self.cost+.4*(time.monotonic()-start)
-            self.stride=max(2 if focused else 3,min(5,math.ceil(self.cost*rate*1.5)))
+            self.stride=max(FOCUS_STRIDE if focused else BACKGROUND_STRIDE,min(5,math.ceil(self.cost*rate*1.5)))
             self.remaining=self.stride-1
         else:
             previous=self.hits
