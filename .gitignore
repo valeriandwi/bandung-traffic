@@ -23,3 +23,14 @@ htmlcov/
 !.env.example
 /bandung-vps.conf
 .DS_Store
+
+# Accuracy check clips and sheet
+/accuracy/
+
+# Survey, collection and editor leftovers
+/pilot-data/
+/pilot-exchange/
+pilot.json
+*.swp
+.idea/
+.vscode/

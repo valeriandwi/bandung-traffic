@@ -1,0 +1,5 @@
+# Only for training, benchmark refits and model builds. The service needs requirements.txt.
+-r requirements.txt
+scikit-learn>=1.4,<2
+threadpoolctl>=3
+onnx==1.17.0

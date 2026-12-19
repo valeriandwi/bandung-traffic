@@ -1,6 +1,6 @@
 # Bandung Traffic Atlas on a small Linux VPS
 
-The service runs `traffic.py --workers 1 --detector fast`. One slot follows the selected camera and another rotates through the other direct feeds. This samples the directory, with gaps between visits. On 2 GB RAM and 2 vCPUs, check CPU, memory, network transfer, and source delays before leaving it running. Set `WORKERS=0` for the selected camera only. See [README.md](README.md) for the congestion and volume indicators.
+The service runs `traffic.py --workers 1 --detector fast`. One slot follows the selected camera and another rotates through the other direct feeds. This samples the directory, with gaps between visits. On 2 GB RAM and 2 vCPUs, check CPU, memory, network transfer, and source delays before leaving it running. Set `WORKERS=0` for the selected camera only. See [docs/DETAILS.md](docs/DETAILS.md) for the congestion and volume indicators.
 
 The systemd unit keeps its existing name and database location, `/var/lib/bandung-vps/vps.sqlite`, to retain saved counts and counting lines on upgrades. Stop the previous service and back up the database before replacing program files. The new monitor uses its own rotation order. Earlier completed measurements remain in the history export. Old sampler scheduling options are unused. History grows with each completed segment, so monitor free disk space.
 
