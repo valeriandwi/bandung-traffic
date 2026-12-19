@@ -35,6 +35,11 @@ fleet_mode=False
 direct_ids=live.direct(CAM)
 source_clock=threading.local()
 custom, images, assignments = {}, {}, {}
+# Frames per second analysed by the selected camera and by a background slot.
+FOCUS_RATE, BACKGROUND_RATE = 12, 5
+# --dense analyses background slots like the selected camera. It finds about three times as
+# many motorcycles on the Antapani test clip and costs about three times the CPU per slot.
+DENSE_RATE, DENSE_STRIDE, DENSE_CPU = 12, 2, 3
 # Learning progress per feed and failure counts per feed. Both survive a restart, see save().
 evidence, backoff = {}, {}
 history = ROOT/'counts.sqlite'
@@ -118,6 +123,13 @@ def learner(i,gate=None):
 # frame to frame. A bus or truck whose car score is at least ANGKOT_SHARE of its own score is counted
 # as a car, unless it is clearly bigger than a car at the same distance from the camera.
 ANGKOT_SHARE=.35
+# Bicycles and motorcycles are small and score low, so they are kept from this confidence.
+TWO_WHEEL_SCORE=.19
+# The detector often finds the rider but not the motorcycle under them, so person boxes are
+# two-wheeler candidates. A two-wheeler crossing counts only above RIDER_SPEED box heights per
+# second, faster than walking pace, so pedestrians at the line are left out.
+RIDERS=True
+RIDER_SPEED=1.0
 BIG_VEHICLE=2.2
 def angkots_as_cars(hits,car_scores):
     """Relabel minivan-like bus and truck detections as cars. car_scores holds each hit's car score."""
@@ -182,18 +194,23 @@ class Detector:
         self.raw=np.column_stack([proposals[:,:4],proposals[:,4:].argmax(axis=1),
             proposals[:,4:].max(axis=1),proposals[:,[4,5,6,7,9,11]]]).astype(float)
         self.raw[:,:4]*=[640/dw,480/dh,640/dw,480/dh]
-        rows=rows[confidence>.19]
+        cat=rows[:,4:].argmax(axis=1)
+        rows=rows[(confidence>.19)|(np.isin(cat,(1,3))&(confidence>TWO_WHEEL_SCORE))]
         if not len(rows):return []
         cat=rows[:,4:].argmax(axis=1)
         scores=rows[:,4:].max(axis=1)
         boxes=rows[:,:4].copy()
         boxes[:,:2]-=boxes[:,2:]/2
         hits,car=[],[]
-        for i in np.array(cv2.dnn.NMSBoxes(boxes.tolist(),scores.tolist(),.19,.48)).flatten():
-            if cat[i] not in COCO:continue
+        for i in np.array(cv2.dnn.NMSBoxes(boxes.tolist(),scores.tolist(),min(.19,TWO_WHEEL_SCORE),.48)).flatten():
+            k=COCO.get(cat[i])
             x,y,bw,bh=rows[i,:4]/[dw,dh,dw,dh]
+            # The detector often finds the rider but not the motorcycle, so a person is a
+            # two-wheeler candidate. Counter only counts it if it moves faster than walking.
+            if k is None and cat[i]==0 and RIDERS:k=0
+            if k is None:continue
             if 0<x<1 and 0<y<1:
-                hits.append((x,y,bw,bh,COCO[cat[i]],float(scores[i])))
+                hits.append((x,y,bw,bh,k,float(scores[i])))
                 car.append(float(rows[i,4+2]))
         return angkots_as_cars(hits,car)
 
@@ -265,7 +282,9 @@ class Counter:
             a.update(side=side,anchor=pos,anchor_time=now)
             if a['pending'] and a['n']>=3 and np.linalg.norm(pos-a['origin'])>.022:
                 crossed,when=a['pending']
-                index=(0 if crossed>0 else 4)+int(a['votes'].argmax())
+                kind=int(a['votes'].argmax())
+                if kind==0 and RIDERS and np.linalg.norm(a['v'])<RIDER_SPEED*a['h']:continue
+                index=(0 if crossed>0 else 4)+kind
                 self.counts[index]+=1
                 if hasattr(self,'record'):self.record(index,when)
                 a['done']=True
@@ -379,7 +398,7 @@ def segments(i,mode,model,external=None,sink=None):
             if not 1<=fps<=100:fps=25.
             duration=cap.get(cv2.CAP_PROP_FRAME_COUNT)/fps
             if not 0<duration<120:duration=0.
-            rate=6 if calibrated or mode=='focus' else 5
+            rate=6 if calibrated else FOCUS_RATE if mode=='focus' else BACKGROUND_RATE
             n=decoded=last_sample=0
             fast_mode=mode in ('focus','parallel') and rotating and slots>1
             fast=live.Interframe() if not calibrated and fast_mode else None
@@ -594,7 +613,7 @@ def saver():
         except Exception as ex:print('Could not save readings:',ex,flush=True)
 
 def main():
-    global rotating,selected,continuous,slots,pool,fleet_mode,history
+    global rotating,selected,continuous,slots,pool,fleet_mode,history,BACKGROUND_RATE
     ap=argparse.ArgumentParser()
     ap.add_argument('--database',type=Path,default=history,help='SQLite history and calibration file (default: counts.sqlite in this folder)')
     ap.add_argument('--detector',choices=DETECTORS,default='fast',help='Image size for vehicle detection')
@@ -603,7 +622,12 @@ def main():
     ap.add_argument('--while-open',action='store_true',help='Pause after 25 seconds without a connected dashboard')
     ap.add_argument('--fleet-dir',type=Path,help='Optional shared folder for multi-machine counts')
     ap.add_argument('--camera',type=int,default=68,help='Initial camera index')
+    ap.add_argument('--dense',action='store_true',help='Analyse background feeds at 12 frames per second for more motorcycles, with fewer slots')
     opts=ap.parse_args()
+    if opts.dense:
+        BACKGROUND_RATE=DENSE_RATE
+        live.BACKGROUND_STRIDE=DENSE_STRIDE
+        live.SLOT_CPU*=DENSE_CPU
     if not 0<=opts.camera<len(CAM) or CAM[opts.camera].get('external'):ap.error('Select a direct camera')
     history=opts.database
     selected=opts.camera

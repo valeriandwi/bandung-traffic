@@ -37,6 +37,14 @@ class Checks(unittest.TestCase):
         self.assertEqual(angkots_as_cars([bus],[.1])[0][4],3)
         self.assertEqual(out[1][:4]+(out[1][5],),angkot[:4]+(angkot[5],))
 
+    def test_rider_speed(self):
+        # A two-wheeler crossing at walking pace (a pedestrian boxed as a rider) is not counted.
+        for step,expected in [(.002,0),(.03,1)]:
+            c=Counter([.5,.05,.5,.95])
+            for j in range(40):
+                c.step(j*.1,[(.4+j*step,.5,.05,.12,0,.8)])
+            self.assertEqual(sum(c.counts),expected,step)
+
     def test_atlas(self):
         from traffic import Antapani
         import numpy as np
