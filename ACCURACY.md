@@ -1,6 +1,6 @@
 # Accuracy
 
-These are all the accuracy measurements made so far. The samples are small and all from daylight, so read them as a first check, not as a citywide accuracy figure.
+These measurements describe small samples from specific cameras. Performance varies with lighting, camera angle, traffic and frame rate.
 
 ## Summary
 
@@ -8,8 +8,36 @@ These are all the accuracy measurements made so far. The samples are small and a
 | --- | --- | --- |
 | Cars on two general cameras, by eye | 2 clips of about 15 s, 7 cars | 7 of 7 counted, no extras |
 | Motorcycles on the same two cameras, by eye | same clips, about 33 motorcycles | about 8 counted (about 1 in 4) |
-| Motorcycles on the Antapani test clip, general counter | 40 s, 53 reviewed motorcycles | 0 before the rider rule, 26 after with 3 extras on the selected-camera settings |
-| Motorcycles on the Antapani test clip, Antapani's own model | 40 s, 53 reviewed motorcycles | 44 matched, 7 extras, 9 missed |
+| Motorcycles on the Antapani test clip, earlier single-line check | 40 s, 53 reviewed motorcycles | 0 before the rider rule, 26 after with 3 extras on the selected-camera settings |
+| Motorcycles on the Antapani test clip, general counter on both lines | 40 s, 53 reviewed crossings | 25 matched before, 37 after, extras rose from 2 to 5 |
+| Motorcycles on the Antapani test clip, historical run of Antapani's own model | 40 s, 53 reviewed motorcycles | 44 matched, 7 extras, 9 missed |
+
+## Rotation at 5 fps
+
+The fast detector now uses two small logistic classifiers for background counting. The motion classifier scores short tracks that the standard crossing rules would miss. It uses box shape, detector evidence and movement relative to the line and vehicle height. Rotation also keeps weaker rider and motorcycle candidates for tracking. The appearance classifier uses image gradients and brightness to check uncertain bus and truck labels. Strong detections and boxes clearly larger than nearby cars keep their labels.
+
+### Two-wheelers
+
+The motion model was fit using the 60-second Antapani training clip with 116 reviewed crossings. Replaying the clip at eight start offsets yielded 137 candidate tracks for the extra check, including repeated views of the same vehicles. We evaluated the combined update with the separate 40-second clip and its 53 reviewed crossings. Both clips were used during development. Two-wheelers include bicycles.
+
+| General tracker at 5 fps | Matches per replay | Precision | Recall | F1 |
+| --- | ---: | ---: | ---: | ---: |
+| Previous | 7–13 | 96.2% | 17.7% | 29.9% |
+| Updated | 12–17 | 92.2% | 25.2% | 39.6% |
+
+Each run started zero to seven source frames into the clip. Across the eight replays there were 75 matches and 3 extras before, then 107 matches and 9 extras. These are repeated measurements of the same 53 events. The benchmark uses the general tracker on both lines, optical flow, a three-frame detector interval with rechecks near the far line and a reset every 12 seconds. Predictions match once on the same line within 0.35 seconds. The replay excludes gaps between live visits and does not measure the dedicated Antapani classifier.
+
+### Buses and trucks
+
+The appearance model used 2,203 survey crops with automatic vehicle labels and 103 visually reviewed crops. Together these represent 276 cameras. The reviewed feature file contains 95 cars or angkots, one pickup and seven bus examples, including repeated views. They received six times the weight of the automatic labels. The saved features contain no video frames.
+
+A separate development check used 25 selected boxes in later clips, including several views of the same vehicles. Cars and angkots labeled correctly rose from 6 of 13 to 12 of 13, trucks from 3 of 9 to 4 of 9, and buses stayed at 2 of 3. Two missed truck detections count as errors. Pickups and covered loads remain difficult. These spot checks cannot establish bus or truck crossing accuracy across the city.
+
+### Resource check
+
+On the development Mac, one background slot replaying the test clip twice used about 0.10 CPU core in both versions. The measured increase in process memory after loading the detector was 40 MiB before and 44 MiB after. Both runs made 140 detector calls over 80 seconds of video. This excludes the selected camera, base model and other process overhead. The VPS itself has not been benchmarked.
+
+Run `python train_rotation.py` with the original test clip to repeat the two-wheeler comparison. To compare costs on a local video, run `python slot_bench.py --video antapani-test.mp4 --repeat 2` with and without `--baseline`. The updated benchmark completes the final requested pass before calculating cost.
 
 ## 1. Hand counts on Tegalega_01 and Moh Toha-Depan Hubdam 01
 
@@ -45,6 +73,23 @@ The rider rule is on for every camera. The 12-frames-a-second setting is used fo
 
 **Caveats.** One camera, one 40-second daytime clip, and the same clip was used while choosing the settings, so these numbers are likely optimistic. CPU is from one test computer.
 
+### General counter with rider pairing and motion checks
+
+Run `python benchmark.py --general --detector fast` with the test clip installed. This comparison runs the general tracker separately on each of Antapani’s two reviewed lines. The replay uses 12 frames per second, runs the detector every second frame and follows boxes with optical flow between detections. It matches each prediction to at most one reviewed event on the same line within 0.35 seconds. The earlier single-line check above used a different setup.
+
+| General tracker | Matched | Extra | Missed | Precision | Recall | F1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Before (a3f49ab) | 25 | 2 | 28 | 92.6% | 47.2% | 62.5% |
+| Updated | 37 | 5 | 16 | 88.1% | 69.8% | 77.9% |
+
+The updated tracker found 12 more reviewed crossings and produced three more unmatched counts. The two-wheeler category includes bicycles. We used this clip during development, so the results may be optimistic.
+
+At 5 fps, a separate simulation using cached detector outputs, a three-frame detection interval and gate rechecks gave 8–15 matches with the update and 4–10 before. We shifted the start by zero through seven source frames on the same recording. One start gave fewer matches after the change. These runs covered the clip continuously. Live rotation also leaves gaps between visits.
+
+### Bus and truck spot checks
+
+On short clips from Soeta Metro, Setiabudi Bungur and Kebon Kopi, five apparent false bus or truck crossings disappeared. A full-size bus at Kopo Leuwi Panjang and a pickup at Terminal Ledeng kept their correct labels. A covered truck at Ledeng and a pickup at Soroja were counted as cars. These checks used selected examples and temporary counting lines for the bus and pickup checks. A representative labeled sample is still needed for per-class scores.
+
 ## 3. Antapani's own model
 
 Fly Over Antapani 01 has its own two-line counter and a two-wheeler classifier trained on a separate 60-second clip (`site/dist/antapani.mp4`). On the 40-second test clip, with each prediction matched to at most one reviewed crossing on the same line within 0.35 seconds:
@@ -55,12 +100,12 @@ Fly Over Antapani 01 has its own two-line counter and a two-wheeler classifier t
 | Fast, after tuning | 44 | 7 | 9 | 86.3% | 83.0% | 84.6% |
 | Original 640 × 640 | 33 | 2 | 20 | 94.3% | 62.3% | not reported |
 
-These results cover one camera in daylight. They don't measure other cameras, other vehicle classes or the congestion labels. Rerun with `python benchmark.py --detector fast` or `--detector original`. More detail is in [docs/DETAILS.md](docs/DETAILS.md).
+A local rerun with the fast detector matched 43 crossings with 6 extras and 10 misses both before and after the general tracker update. The table records the earlier measurements. These results cover one camera in daylight. They don't measure other cameras, other vehicle classes or the congestion labels. Rerun with `python benchmark.py --detector fast` or `--detector original`. More detail is in [docs/DETAILS.md](docs/DETAILS.md).
 
 ## Not yet measured
 
 - Night-time accuracy.
-- Trucks and buses, which didn't appear in the hand-counted clips.
+- Precision and recall for trucks and buses across cameras.
 - Hand counts on the newer settings (rider rule, `--dense`) on general cameras.
 - The congestion labels and the daily estimates.
 

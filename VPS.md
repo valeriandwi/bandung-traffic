@@ -4,6 +4,8 @@ The service runs `traffic.py --workers 1 --detector fast`. One slot follows the 
 
 The systemd unit keeps its existing name and database location, `/var/lib/bandung-vps/vps.sqlite`, to retain saved counts and counting lines on upgrades. Stop the previous service and back up the database before replacing program files. The new monitor uses its own rotation order. Earlier completed measurements remain in the history export. Old sampler scheduling options are unused. History grows with each completed segment, so monitor free disk space.
 
+The default fast detector automatically uses the trained rotation model at 5 fps on background cameras with a counting line. Keep `rotation-model.json` and `rotation_model.py` in the application directory with the updated `traffic.py` and `live.py`. The model adds no Python packages to the service. Training and test clips stay off the server. Restart the service after updating these files so it loads the new weights. See [the rotation test](ACCURACY.md#rotation-at-5-fps) for measured resource use and limitations.
+
 ## Install
 
 These commands assume a fresh Ubuntu 24.04 server and a shell account with sudo access. Copy the extracted project files to `/opt/bandung-vps` without your Mac's environment, caches or SQLite files. The service account needs read access to the code and models.

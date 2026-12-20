@@ -13,7 +13,7 @@ Bandung Traffic Atlas watches the public traffic CCTV cameras of Bandung Raya, I
 - **Builds a daily report.** It estimates the day's vehicle crossings and ranks roads from the worst traffic to the best.
 - **Draws it on a map.** Camera dots, coloured road links, a connected road network between cameras, and simulated vehicles moving at the measured flow and speed.
 
-How well it counts is measured in [ACCURACY.md](ACCURACY.md). In short, cars are counted well and motorcycles are under-counted.
+How well it counts is measured in [ACCURACY.md](ACCURACY.md). Two-wheelers include motorcycles and bicycles. Small or occluded motorcycles are still often missed, especially at low frame rates.
 
 ## Install
 
@@ -51,13 +51,13 @@ The dashboard opens at http://127.0.0.1:8765/. On macOS you can also double-clic
 
 ### On a VPS with pm2
 
-A 2-core, 2 GB server runs it well with the fast detector and small streams:
+For a 2 vCPU, 2 GB server, start with one background worker, the fast detector and small streams. The 5 fps background worker automatically loads `rotation-model.json`. The selected camera, dense mode, line calibration and Antapani's dedicated counter keep their existing settings.
 
 ```sh
 sudo apt-get install -y python3-venv libgomp1
 python3 -m venv .venv
 .venv/bin/python -m pip install --no-cache-dir -r requirements-vps.txt
-pm2 start traffic.py --name atlas --interpreter .venv/bin/python -- --detector fast --small-streams
+pm2 start traffic.py --name atlas --interpreter .venv/bin/python -- --workers 1 --detector fast --small-streams
 pm2 save
 ```
 
@@ -77,6 +77,19 @@ The repo doesn't include camera footage. Four tests, the benchmarks and the dash
 | `antapani-test.mp4` | 40 s at 12 fps, the held-out test clip whose crossings are listed in `crossings.csv` |
 
 To use your own, record from a camera you're allowed to use, convert to 12 fps (for example `ffmpeg -i in.ts -r 12 -an antapani-test.mp4`) and put the files at those paths. `crossings.csv` only matches the original clips, so with other footage the benchmark numbers won't be comparable. Both paths are in `.gitignore`. `slot_bench.py --video` takes any local clip.
+
+### Rotation model
+
+The lightweight model scores short two-wheeler tracks and checks uncertain truck and bus labels. It shares the existing detector. Keep `rotation_model.py` and `rotation-model.json` beside `traffic.py`. Without the weights the app uses the previous counter. No additional runtime dependencies are needed.
+
+For local training, install `requirements-dev.txt` and use the original training clip, matching `crossings.csv`, `training-features.npz` and `rotation-reviewed.npz`. The first command replaces the weights. The second compares against the previous counter using the separate test clip.
+
+```sh
+.venv/bin/python train_rotation.py --fit
+.venv/bin/python train_rotation.py
+```
+
+See [rotation measurements and limitations](ACCURACY.md#rotation-at-5-fps) for the results.
 
 ## How it works
 
@@ -107,10 +120,10 @@ The full reference for every screen, setting and measurement is in [docs/DETAILS
 
 ## Limits
 
-- **Motorcycles are under-counted.** In daylight hand counts the Atlas found about 1 in 4 motorcycles on general cameras. Counting riders and analysing more frames helps but doesn't close the gap. See [ACCURACY.md](ACCURACY.md).
+- **Motorcycles are under-counted.** The tracker pairs riders with their bikes and accepts slow bikes after repeated detections. A moving rider alone can still be confused with a pedestrian. See [ACCURACY.md](ACCURACY.md).
 - **Coverage is sampled.** Each camera is seen for about 12 seconds per pass, so daily figures are estimates built from short samples, not continuous counts.
 - **Counts are crossings at camera points, not distinct vehicles.** One vehicle that passes several cameras is counted at each one.
-- **The detector has no angkot class.** Minibuses flip between car, bus and truck. Angkot-sized buses and trucks are counted as cars by a rule, not a trained class.
+- **The detector has no angkot class.** The tracker compares independent detections and nearby car sizes to reduce false bus and truck labels on minibuses. Some pickups and covered trucks still count as cars.
 - **Congestion is estimated from motion,** not measured speed or travel time. A red light can look like a queue.
 - **Feeds come and go.** Streams are often delayed, offline or moved, and a camera that pans needs its line refitted.
 - **Little night testing.** All hand counts so far are from daylight.

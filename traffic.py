@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, urljoin, parse_qs
 import mimetypes
+import rotation_model
 import riders, regional, calibrate, twowheel, congestion, live, daily
 import cv2
 import numpy as np
@@ -47,6 +48,7 @@ evidence, backoff = {}, {}
 history = ROOT/'counts.sqlite'
 baseline=json.loads((ROOT/'calibration.json').read_text()) if (ROOT/'calibration.json').exists() else {}
 automatic={int(k):v for k,v in baseline.items() if v.get('gate') and CAM[int(k)]['id']==v['id']}
+ROTATION_MODEL=rotation_model.load()
 verifier=twowheel.Verifier() if twowheel.FILE.exists() else None
 
 def profile_for(i):
@@ -122,26 +124,79 @@ def learner(i,gate=None):
     return tracker
 
 # Angkots and other minivans have no COCO class, so the detector calls them car, bus or truck from
-# frame to frame. A bus or truck whose car score is at least ANGKOT_SHARE of its own score is counted
-# as a car, unless it is clearly bigger than a car at the same distance from the camera.
+# frame to frame. Use similar-depth cars to interpret mixed scores before track voting.
 ANGKOT_SHARE=.35
-# Bicycles and motorcycles are small and score low, so they are kept from this confidence.
-TWO_WHEEL_SCORE=.19
-# The detector often finds the rider but not the motorcycle under them, so person boxes are
-# two-wheeler candidates. A two-wheeler crossing counts only above RIDER_SPEED box heights per
-# second, faster than walking pace, so pedestrians at the line are left out.
+# Small two-wheelers are easily missed. A person box is a candidate rider only.
+TWO_WHEEL_SCORE=.10
+RIDER_SCORE=.09
 RIDERS=True
 RIDER_SPEED=1.0
 BIG_VEHICLE=2.2
+
+class Detections(list):
+    """Retain six-value hits for the drawing and tracking code, plus detector-only evidence."""
+    def __init__(self):
+        super().__init__()
+        self.bikes=set()
+        self.large=set()
+        self.confirmed=set()
+
 def angkots_as_cars(hits,car_scores):
-    """Relabel minivan-like bus and truck detections as cars. car_scores holds each hit's car score."""
-    cars=[(y,w*h) for (x,y,w,h,k,p) in hits if k==1]
-    out=[]
+    """Compare heavy candidates with the median car footprint at similar road depth."""
+    cars=[(y+h/2,w*h) for x,y,w,h,k,p in hits if k==1 and p>=.35]
+    out=Detections()
     for (x,y,w,h,k,p),car in zip(hits,car_scores):
-        if k in (2,3) and car>=ANGKOT_SHARE*p:
-            near=[area for cy,area in cars if abs(cy-y)<=max(.08,h/2)]
-            if not near or w*h<BIG_VEHICLE*max(near):k=1
+        if k in (2,3):
+            near=[area for foot,area in cars if abs(foot-(y+h/2))<=max(.08,h*.45)]
+            if near and w*h>=BIG_VEHICLE*float(np.median(near)):
+                out.large.add(len(out))
+            elif car>=ANGKOT_SHARE*p:
+                k=1
         out.append((x,y,w,h,k,p))
+    return out
+
+def rider_pair(person,bike):
+    """Only merge a person centred over a bike, not the next rider in the lane."""
+    x,y,w,h=person[:4]
+    u,v,bw,bh=bike[:4]
+    return (abs(x-u)<.36*max(w,bw) and -.1*bh<v-y<.8*h and
+            y+h/2>v-bh/2 and .35<w/bw<2.2)
+
+def decode(rows,dw,dh,sparse=False):
+    # Keep the detector's raw scores unchanged for the trained Antapani model.
+    if not len(rows):return Detections()
+    cat=rows[:,4:].argmax(axis=1)
+    scores=rows[:,4:].max(axis=1)
+    bike_min,person_min=(.05,.05) if sparse else (TWO_WHEEL_SCORE,RIDER_SCORE)
+    keep=(scores>.19)|(((cat==1)|(cat==3))&(scores>bike_min))
+    if RIDERS:keep|=(cat==0)&(scores>person_min)
+    rows,cat,scores=rows[keep],cat[keep],scores[keep]
+    if not len(rows):return Detections()
+    boxes=rows[:,:4].copy()
+    boxes[:,:2]-=boxes[:,2:]/2
+    hits,car,people,bikes=[],[],[],set()
+    for i in np.array(cv2.dnn.NMSBoxes(boxes.tolist(),scores.tolist(),min(.19,bike_min,person_min),.48)).flatten():
+        k=COCO.get(cat[i])
+        x,y,w,h=rows[i,:4]/[dw,dh,dw,dh]
+        if not (0<x<1 and 0<y<1 and w>0 and h>0):continue
+        p=float(scores[i])
+        if cat[i]==0 and RIDERS:
+            people.append((x,y,w,h,0,p))
+            continue
+        if k is None:continue
+        if k==0:bikes.add(len(hits))
+        hits.append((x,y,w,h,k,p))
+        car.append(float(rows[i,6]))
+    out=angkots_as_cars(hits,car)
+    out.bikes=bikes
+    for person in people:
+        if any(rider_pair(person,hits[i]) for i in bikes):continue
+        out.append(person)
+    # Rider boxes sit above the seat, while a bare motorcycle box sits below.
+    # Align their centres so swapping labels does not jump across the counting line.
+    for i,(x,y,w,h,k,p) in enumerate(out):
+        if k==0:
+            out[i]=(x,min(.999,max(.001,y+(-.10 if i in bikes else .22)*h)),w,h,k,p)
     return out
 
 DETECTORS={'original':('yolo11n.onnx',640,640),'fast':('rect512.onnx',512,384)}
@@ -170,7 +225,7 @@ class Detector:
             self.key=model_input.name
         except ImportError:
             self.net=cv2.dnn.readNetFromONNX(model)
-    def __call__(self,frame):
+    def __call__(self,frame,rotation=None):
         h,w=frame.shape[:2]
         factor=min(self.width/w,self.height/h)
         dw,dh=max(1,round(w*factor)),max(1,round(h*factor))
@@ -196,31 +251,16 @@ class Detector:
         self.raw=np.column_stack([proposals[:,:4],proposals[:,4:].argmax(axis=1),
             proposals[:,4:].max(axis=1),proposals[:,[4,5,6,7,9,11]]]).astype(float)
         self.raw[:,:4]*=[640/dw,480/dh,640/dw,480/dh]
-        cat=rows[:,4:].argmax(axis=1)
-        rows=rows[(confidence>.19)|(np.isin(cat,(1,3))&(confidence>TWO_WHEEL_SCORE))]
-        if not len(rows):return []
-        cat=rows[:,4:].argmax(axis=1)
-        scores=rows[:,4:].max(axis=1)
-        boxes=rows[:,:4].copy()
-        boxes[:,:2]-=boxes[:,2:]/2
-        hits,car=[],[]
-        for i in np.array(cv2.dnn.NMSBoxes(boxes.tolist(),scores.tolist(),min(.19,TWO_WHEEL_SCORE),.48)).flatten():
-            k=COCO.get(cat[i])
-            x,y,bw,bh=rows[i,:4]/[dw,dh,dw,dh]
-            # The detector often finds the rider but not the motorcycle, so a person is a
-            # two-wheeler candidate. Counter only counts it if it moves faster than walking.
-            if k is None and cat[i]==0 and RIDERS:k=0
-            if k is None:continue
-            if 0<x<1 and 0<y<1:
-                hits.append((x,y,bw,bh,k,float(scores[i])))
-                car.append(float(rows[i,4+2]))
-        return angkots_as_cars(hits,car)
+        hits=decode(proposals,dw,dh,sparse=rotation is not None)
+        if rotation is not None:rotation.refine(frame,hits)
+        return hits
 
 class Counter:
     """Match short vehicle tracks by predicted center and size.
     A is the positive normal of the drawn line. A track can cross once.
     """
-    def __init__(self,gate):
+    def __init__(self,gate,rotation=None):
+        self.rotation=rotation
         self.start=np.array(gate[:2])
         self.axis=np.array(gate[2:])-self.start
         self.length=np.linalg.norm(self.axis)
@@ -230,12 +270,55 @@ class Counter:
         self.evidence=[]
         self.window0=0
         self.counts=[0]*8
+        self.current=[]
+        self.recent_bikes=[]
+    def clear(self):
+        self.tracks.clear()
+        self.current.clear()
+        self.recent_bikes.clear()
+
     def near_gate(self,box):
         x,y,w,h=box[:4]
         dx,dy=x-self.start[0],y-self.start[1]
         distance=abs(dx*self.normal[0]+dy*self.normal[1])
         along=(dx*self.axis[0]+dy*self.axis[1])/self.length
         return distance<=max(.035,.5*max(w,h)) and -.02<=along<=self.length+.02
+    @staticmethod
+    def observe(track,hits,j):
+        # A propagated box is useful for motion, but adds no new class evidence.
+        if isinstance(hits,live.FlowHits):return
+        k,p=hits[j][4:]
+        track['classes'][k]+=p
+        track['support'][k]+=1
+        track['peak'][k]=max(track['peak'][k],p)
+        if isinstance(hits,Detections):
+            track['bike']+=int(j in hits.bikes)
+            track['large']+=int(j in hits.large)
+            if j in hits.confirmed:track['confirmed'][k]+=1
+
+    @staticmethod
+    def classify(a):
+        if not any(a['support']):return None
+        kind=a['classes'].index(max(a['classes']))
+        if kind==0:
+            # With sparse inference, require a long trajectory for very weak boxes.
+            if a['peak'][0]<.15 and a['support'][0]<3:
+                if a['n']<3 or np.linalg.norm(a['p']-a['origin'])<1.25*a['h']:return None
+            # Slow, repeatedly detected motorcycles may be crawling in a queue.
+            if RIDERS and a['bike']<2 and np.linalg.norm(a['v'])<RIDER_SPEED*a['h']:return None
+        elif kind in (2,3):
+            # A weak heavy label often comes from a minivan. Wait for independent
+            # observations and require either scale or strong, consistent scores.
+            support=a['support'][kind]
+            if support<2 and a['peak'][kind]<.7:
+                return 1 if a['support'][1] else None
+            # Mixed car/heavy tracks are common on angkots. Require a clear
+            # margin over repeated car votes. Pickups may be car-sized.
+            if a['support'][1]>=2 and a['classes'][kind]<1.5*a['classes'][1]:return 1
+            minimum=.35 if kind==2 and a['support'][1]<=1 else .45
+            if not a['large'] and not a['confirmed'][kind] and a['peak'][kind]<minimum:return 1
+        return kind
+
     def step(self,now,hits):
         tracks=self.tracks=[a for a in self.tracks if now-a['time']<.7]
         score=np.zeros((len(tracks),len(hits)))
@@ -246,15 +329,22 @@ class Counter:
                 size=abs(math.log(w/a['w']))+abs(math.log(h/a['h']))
                 score[i,j]=math.hypot(px-x,py-y)/(.024+delta*.21+.12*w)+size*.26+.42*((k==0)!=(a['k']==0))
         matched={j:tracks[i] for i,j in zip(*linear_sum_assignment(np.minimum(score,1.32))) if score[i,j]<1.32}
+        # Keep the preview in the same order as the detector's boxes.
+        self.current=[]
         for j,(x,y,w,h,k,p) in enumerate(hits):
             pos=np.array([x,y])
             d=np.dot(pos-self.start,self.normal)
             side=1 if d>.006 else -1 if d<-.006 else 0
             if j not in matched:
                 votes=np.zeros(4);votes[k]=p
-                tracks.append(dict(p=pos,v=np.zeros(2),w=w,h=h,k=k,time=now,side=side,anchor=pos,anchor_time=now,pending=None,votes=votes,n=1,origin=pos,done=False,path=[pos],start_time=now))
+                tracks.append(dict(p=pos,v=np.zeros(2),w=w,h=h,k=k,time=now,side=side,anchor=pos,anchor_time=now,pending=None,votes=votes,n=1,origin=pos,done=False,path=[pos],start_time=now,
+                                   classes=[0.]*4,support=[0]*4,peak=[0.]*4,bike=0,large=0,confirmed=[0]*4))
+                self.current.append(tracks[-1])
+                self.observe(tracks[-1],hits,j)
                 continue
             a=matched[j]
+            self.current.append(a)
+            self.observe(a,hits,j)
             a['votes'][k]+=p
             a['n']+=1
             a.update(v=.4*a['v']+.6*(pos-a['p'])/max(.001,now-a['time']),p=pos,w=w,h=h,time=now,k=k)
@@ -280,16 +370,42 @@ class Counter:
                 a['pending']=None
                 if not returned and 0<along<self.length**2:
                     when=a['anchor_time']+fraction*(now-a['anchor_time'])
-                    a['pending']=(side,when)
+                    a['pending']=(side,when,along/self.length)
             a.update(side=side,anchor=pos,anchor_time=now)
-            if a['pending'] and a['n']>=3 and np.linalg.norm(pos-a['origin'])>.022:
-                crossed,when=a['pending']
-                kind=int(a['votes'].argmax())
-                if kind==0 and RIDERS and np.linalg.norm(a['v'])<RIDER_SPEED*a['h']:continue
+            if a['pending']:
+                crossed,when,at=a['pending']
+                distance=np.linalg.norm(pos-a['origin'])
+                kind=self.classify(a) if a['n']>=3 and distance>.022 else None
+                # A fast rider can cross in just two samples during rotation.
+                # Only recover pure two-wheeler tracks with sustained movement.
+                if (kind is None and self.rotation is not None and k==0 and a['support'][0]
+                        and not sum(a['support'][1:]) and distance>.012
+                        and now-a['start_time']>=.14 and distance>(now-a['start_time'])*h
+                        and self.rotation.accepts(a,self.normal)):
+                    kind=0
+                if kind is None:continue
+                if kind==0:
+                    # A rider and bike can fragment into two tracks. Suppress a repeated
+                    # crossing only at the same place, time and direction.
+                    gap=.46*min(w,h)
+                    self.recent_bikes=[r for r in self.recent_bikes if now-r[0]<1.]
+                    if any(crossed==s and abs(when-t)<.16 and abs(at-u)<min(gap,g)
+                           for _,s,t,u,g in self.recent_bikes):
+                        a['done']=True
+                        continue
+                    self.recent_bikes.append((now,crossed,when,at,gap))
                 index=(0 if crossed>0 else 4)+kind
+                a['counted_kind']=kind
                 self.counts[index]+=1
                 if hasattr(self,'record'):self.record(index,when)
                 a['done']=True
+
+    def preview_kind(self,index):
+        """Only label a tracked vehicle once it has enough evidence."""
+        a=self.current[index]
+        if a['done']:return a.get('counted_kind')
+        if a['n']<2:return None
+        return self.classify(a)
 
 class Antapani:
     """The camera-specific model replaces two-wheeler counts only."""
@@ -301,7 +417,7 @@ class Antapani:
         self.flash=[]
     def clear(self):
         self.riders.reset()
-        for gate in self.gates:gate.tracks.clear()
+        for gate in self.gates:gate.clear()
         self.flash.clear()
     def step(self,t,hits,raw):
         for j,g in enumerate(self.gates):
@@ -362,7 +478,9 @@ def segments(i,mode,model,external=None,sink=None):
         return active() and ((i==selected) if mode=='focus' else (rotating and i!=selected))
     calibrated=profile=='antapani-v2'
     learning=profile=='learning'
-    tracker=Antapani(getattr(model,'profile','original')) if calibrated else learner(i,gate) if learning else Counter(gate or DEFAULT)
+    rotation=ROTATION_MODEL if (not calibrated and not learning and mode in ('rotation','parallel','server')
+        and BACKGROUND_RATE==5 and getattr(model,'profile',None)=='fast') else None
+    tracker=Antapani(getattr(model,'profile','original')) if calibrated else learner(i,gate) if learning else Counter(gate or DEFAULT,rotation=rotation)
     motion=congestion.Movement()
     window=live.Window()
     candidate=None
@@ -380,13 +498,12 @@ def segments(i,mode,model,external=None,sink=None):
         gap=0 if last is None else max(0,seq-last-1)
         if last is not None and (seq!=last+1 or time.time()-previous_end>live.FRESH):
             if mode=='parallel':
-                tracker=Antapani(getattr(model,'profile','original')) if calibrated else learner(i,gate) if learning else Counter(gate or DEFAULT)
+                tracker=Antapani(getattr(model,'profile','original')) if calibrated else learner(i,gate) if learning else Counter(gate or DEFAULT,rotation=rotation)
                 elapsed=0.
                 last_fit=0
             window=live.Window(tracker.counts)
             motion=congestion.Movement()
-            if calibrated:tracker.clear()
-            else:tracker.tracks.clear()
+            tracker.clear()
         changed=time.monotonic()
         last=seq
         before=tracker.counts.copy()
@@ -399,8 +516,7 @@ def segments(i,mode,model,external=None,sink=None):
             if time.time()-previous_end>live.FRESH:raise ValueError('Delayed segment')
             if not wanted():return
             if sink and sink.duplicate(i,payload):
-                if calibrated:tracker.clear()
-                else:tracker.tracks.clear()
+                tracker.clear()
                 continue
             f.write(payload);f.flush()
             del payload
@@ -412,7 +528,7 @@ def segments(i,mode,model,external=None,sink=None):
             rate=6 if calibrated else FOCUS_RATE if mode=='focus' else BACKGROUND_RATE
             n=decoded=last_sample=0
             fast_mode=mode in ('focus','parallel') and rotating and slots>1
-            fast=live.Interframe() if not calibrated and fast_mode else None
+            fast=live.Interframe(rotation=rotation) if not calibrated and fast_mode else None
             started=time.monotonic()
             try:
                 while wanted() and cap.grab():
@@ -426,7 +542,10 @@ def segments(i,mode,model,external=None,sink=None):
                     source_time=previous_end-max(0,duration-n/fps)
                     if time.time()-previous_end>live.FRESH:raise ValueError('Decode falling behind')
                     decoded+=1
-                    hits=fast.step(model,verifier,frame,rate,mode=='focus',None if learning else tracker.near_gate) if fast else model(frame)
+                    if fast:
+                        hits=fast.step(model,verifier,frame,rate,mode=='focus',None if learning else tracker.near_gate)
+                    else:
+                        hits=model(frame,rotation=rotation) if rotation is not None else model(frame)
                     if calibrated:tracker.step(elapsed,hits,model.raw)
                     else:
                         if fast is None and verifier is not None:verifier.add(frame,model.raw,hits)
@@ -444,7 +563,10 @@ def segments(i,mode,model,external=None,sink=None):
                     if mode=='focus' or (sink and sink.preview(i)):
                         frame=cv2.resize(frame,(720,round(720*frame.shape[0]/frame.shape[1])))
                         h,w=frame.shape[:2]
-                        for x,y,bw,bh,k,conf in hits:
+                        boxes=tracker.gates[0] if calibrated else tracker
+                        for j,(x,y,bw,bh,_,conf) in enumerate(hits):
+                            k=boxes.preview_kind(j)
+                            if k is None:continue
                             l,t=int((x-bw/2)*w),int((y-bh/2)*h)
                             cv2.rectangle(frame,(l,t),(int((x+bw/2)*w),int((y+bh/2)*h)),(63,236,255),1)
                             cv2.putText(frame,LABEL[k],(l,max(t-4,13)),0,.45,(60,245,255),1,cv2.LINE_AA)
@@ -473,7 +595,7 @@ def segments(i,mode,model,external=None,sink=None):
                 forget(i)
                 return
             if len(tracker.evidence)>160:
-                tracker.tracks.clear()
+                tracker.clear()
                 tracker.evidence=tracker.evidence[-50:]
             keep(i,tracker.evidence)
             if mode=='rotation':break

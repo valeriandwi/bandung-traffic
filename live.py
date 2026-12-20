@@ -212,11 +212,11 @@ class CameraPool:
         self.rotation.restore(env.get('backoff') or {})
         self.turn_seconds=TURN_SECONDS
         self.stop=threading.Event()
-    def __call__(self,frame):
+    def __call__(self,frame,**kwargs):
         if not hasattr(self.storage,'detector'):
             cls=self.env['Detector']
             self.storage.detector=cls(self.model) if self.model.session is not None else cls(profile=self.model.profile)
-        return self.storage.detector(frame)
+        return self.storage.detector(frame,**kwargs)
     @property
     def profile(self):
         return self.model.profile
@@ -309,9 +309,13 @@ class CameraPool:
 # Fewest analysed frames between detector runs, for the selected camera and for background slots.
 FOCUS_STRIDE, BACKGROUND_STRIDE = 2, 3
 
+class FlowHits(list):
+    """Positions propagated from a previous detection by optical flow."""
+
 class Interframe:
     """Follow detected boxes over a few real frames using forward/backward optical flow."""
-    def __init__(self):
+    def __init__(self,rotation=None):
+        self.rotation=rotation
         self.last=None
         self.hits=[]
         self.remaining=0
@@ -321,13 +325,13 @@ class Interframe:
         self.cost=.35
         self.stride=1
     @staticmethod
-    def follow(prev,frame,hits):
+    def follow(prev,frame,hits,minimum=.09):
         import cv2
         import numpy as np
         H,W=frame.shape
         points=[];labels=[]
         for i,(x,y,w,h,cls,score) in enumerate(hits):
-            if score<.12:continue
+            if score<minimum:continue
             x0=max(0,round(W*(x-.38*w)));x1=min(W,round(W*(x+.38*w)))
             y0=max(0,round(H*(y-.38*h)));y1=min(H,round(H*(y+.38*h)))
             if x1-x0<5 or y1-y0<5:continue
@@ -341,7 +345,7 @@ class Interframe:
         back,valid,_=cv2.calcOpticalFlowPyrLK(frame,prev,q,None,**cfg)
         use=(ok.ravel()>0)&(valid.ravel()>0)&(err.ravel()<24)&(np.linalg.norm(back-p,axis=1)<1.7)
         labels=np.array(labels)
-        out=[]
+        out=FlowHits()
         for i in np.unique(labels[use]):
             x,y,w,h,k,score=hits[i]
             d=(q-p)[use&(labels==i)]
@@ -354,9 +358,9 @@ class Interframe:
             x+=float(dx)/W;y+=float(dy)/H
             if .012<x<.988 and .012<y<.988:out.append((x,y,w,h,k,score*.94))
         return out
-    def step(self,model,verifier,frame,rate,focused,near_gate=None):
+    def step(self,model,verifier,frame,rate,focused,near_gate=None,*,gray=None):
         import cv2, math
-        small=cv2.cvtColor(cv2.resize(frame,(384,288)),cv2.COLOR_BGR2GRAY)
+        small=gray if gray is not None else cv2.cvtColor(cv2.resize(frame,(384,288)),cv2.COLOR_BGR2GRAY)
         self.since_detection+=1
         self.recheck_wait=max(0,self.recheck_wait-1)
         # Only a genuine empty detection enables idle skipping. Lost optical
@@ -370,7 +374,7 @@ class Interframe:
                 return []
         if self.remaining<=0:
             start=time.monotonic()
-            self.hits=model(frame)
+            self.hits=model(frame) if self.rotation is None else model(frame,rotation=self.rotation)
             if verifier is not None:verifier.add(frame,model.raw,self.hits)
             self.empty_reference=None if self.hits or focused else small
             self.since_detection=0
@@ -379,7 +383,7 @@ class Interframe:
             self.remaining=self.stride-1
         else:
             previous=self.hits
-            if previous:self.hits=self.follow(self.last,small,previous)
+            if previous:self.hits=self.follow(self.last,small,previous,.045 if self.rotation is not None else .09)
             self.remaining-=1
             # At 4 fps, waiting three frames can exceed the association timeout.
             # Bring the next detection forward if tracking fails at the gate.

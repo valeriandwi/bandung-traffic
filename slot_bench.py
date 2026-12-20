@@ -20,7 +20,10 @@ def main():
     ap.add_argument('--camera',type=int,default=1,help='Camera whose counting line is used')
     ap.add_argument('--detector',choices=t.DETECTORS,default='fast')
     ap.add_argument('--hw-decode',action='store_true')
+    ap.add_argument('--baseline',action='store_true',help='Disable the rotation classifiers for a comparison')
     opts=ap.parse_args()
+    if opts.repeat<1:ap.error('--repeat must be positive')
+    if opts.baseline:t.ROTATION_MODEL=None
     if not opts.video.exists():ap.error(f'{opts.video} not found. Pass --video with any local clip, or see "Sample clips" in README.md')
 
     real=t.time
@@ -52,9 +55,9 @@ def main():
     class Counted:
         profile=base.profile
         def __init__(s,i):s.i,s.model=i,t.Detector(base)
-        def __call__(s,frame):
+        def __call__(s,frame,**kwargs):
             calls[s.i]=calls.get(s.i,0)+1
-            return s.model(frame)
+            return s.model(frame,**kwargs)
         @property
         def raw(s):return s.model.raw
 
@@ -70,7 +73,10 @@ def main():
     kind=t.profile_for(opts.camera)[0]
     cams=[opts.camera]+[c for c in t.direct_ids if c not in (opts.camera,t.selected) and t.profile_for(c)[0]==kind][:opts.slots-1]
     def run(i):
-        for _ in t.segments(i,'parallel',Counted(i),lambda:turns.get(i,-1)<opts.repeat-1):pass
+        # Stop after the last completed segment. Checking the sequence number
+        # inside wanted() used to cancel the final turn before decoding it.
+        for _ in t.segments(i,'parallel',Counted(i),lambda:True):
+            if turns[i]+1>=opts.repeat:break
     cpu=real.process_time();wall=real.time()
     workers=[threading.Thread(target=run,args=(i,)) for i in cams]
     for w in workers:w.start()
