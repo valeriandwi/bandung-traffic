@@ -164,6 +164,7 @@ class Checks(unittest.TestCase):
         self.assertEqual(traffic.state[7]['windowCounts'],[1,2,0,0,0,1,0,0])
         self.assertEqual(live.clean(traffic.state,now)[7]['status'],'held')
         self.assertNotIn(8,traffic.state)
+        self.assertEqual(traffic.state[9]['status'],'unavailable')
         rotation=live.Rotation([7,9])
         rotation.restore(traffic.backoff)
         self.assertEqual(rotation.failures,{9:2})

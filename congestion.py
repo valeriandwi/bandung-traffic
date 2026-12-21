@@ -14,7 +14,8 @@ SCORE_INTERVAL=.4
 HISTORY=18
 
 class Movement:
-    def __init__(self):
+    def __init__(self,night=False):
+        self.night=night
         self.recent=deque()
         self.seq=0
         self.prev=None
@@ -51,7 +52,8 @@ class Movement:
             while len(trace)>1 and now-trace[1][0]>=.7:trace.popleft()
             then,p,w,h=trace[0]
             if now-then<.32 or len(trace)<3:continue
-            if a['votes'].sum()/a['n']<.24:continue
+            confidence=a['votes'].sum()/a['n']
+            if confidence<(.13 if self.night else .24):continue
             # Scalar arithmetic avoids per-track NumPy temporaries on the VPS.
             x=a['p'][0]-counter.start[0]
             y=a['p'][1]-counter.start[1]
@@ -63,6 +65,22 @@ class Movement:
             dx=(a['p'][0]-p[0])/max(.024,(w+a['w'])/2)
             dy=(a['p'][1]-p[1])/max(.03,(h+a['h'])/2)
             speed=math.hypot(dx,dy)/(now-then)
+            if self.night:
+                # Average the two endpoints at each end of the trace to reduce
+                # bounding-box jitter from changing exposure and wet reflections.
+                if len(trace)>=4:
+                    first,second,last,end=trace[0],trace[1],trace[-2],trace[-1]
+                    duration=(end[0]-first[0])+(last[0]-second[0])
+                    dx=(end[1][0]-first[1][0]+last[1][0]-second[1][0])/max(.024,(w+a['w'])/2)
+                    dy=(end[1][1]-first[1][1]+last[1][1]-second[1][1])/max(.03,(h+a['h'])/2)
+                    speed=math.hypot(dx,dy)/duration
+                # Never turn a stationary person, a single flash or boxes
+                # propagated only by optical flow into a queue.
+                if speed<SLOW:
+                    if confidence<.24 or sum(a['support'])<2:continue
+                    if a['k']==0 and not a['bike']:continue
+                elif confidence<.24 and (sum(a['support'])<2 or
+                        (a['k']==0 and not a['bike'])):continue
             if now-then<.48 and speed<SLOW:continue
             if speed<6:
                 speeds.append((uid,speed))

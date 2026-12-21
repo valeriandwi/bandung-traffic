@@ -7,6 +7,8 @@ Bandung Traffic Atlas watches the public traffic CCTV cameras of Bandung Raya, I
 ## What it does
 
 - **Covers the whole directory in turns.** 523 cameras are listed, and the 506 with a direct HLS stream are screened in a fixed ring. Each turn analyses at least 12 seconds of video, so every reachable camera gets a fresh reading once per pass.
+- **Opens on the camera dashboard.** Measured, Counting now and On queue open filtered camera lists. The crossed-out camera icon stays visible through retries until video returns.
+- **Adapts to dark scenes at night.** Dim cameras get extra shadow detail and active feeds can check vehicles more often. The congestion estimator requires repeated vehicle detections for stopped traffic.
 - **Shows live video on demand.** Select a linked street, camera marker or search result to open a muted player. Each viewer chooses independently. Only the scheduled rotation runs detection. The last reading and live video can represent different moments.
 - **Counts vehicles by class.** A YOLO11n detector finds two-wheelers, cars, trucks and buses. A tracker counts each vehicle once when its path crosses the camera's counting line, in either direction.
 - **Learns a counting line per camera.** For most views the line is fitted automatically from tracked motion and saved, so it survives restarts.
@@ -128,7 +130,7 @@ The full reference for every screen, setting and measurement is in [docs/DETAILS
 - **The detector has no angkot class.** The tracker compares independent detections and nearby car sizes to reduce false bus and truck labels on minibuses. Some pickups and covered trucks still count as cars.
 - **Congestion is estimated from motion,** not measured speed or travel time. A red light can look like a queue.
 - **Feeds come and go.** Streams are often delayed, offline or moved, and a camera that pans needs its line refitted.
-- **Little night testing.** All hand counts so far are from daylight.
+- **Night limitations.** Short Bandung night clips were used for tuning. Citywide nighttime precision and recall remain unmeasured. Headlights, spray and overlapping riders can cause errors.
 
 ## Data sources and terms
 

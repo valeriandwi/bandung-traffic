@@ -22,13 +22,25 @@ Rotation starts with Python. It schedules the 506 direct streams in the bundled 
 
 Every worker rotates through the direct cameras. Each turn aims for at least 12 seconds of footage with a 60-second turn limit. Failed feeds are retried after progressively longer gaps. Earlier readings are faded after 45 seconds and expire after an hour.
 
-- **Measured** counts cameras with a reading on the map: live, recent or held from an earlier turn. The volume indicator uses up to 45 seconds of analyzed video per feed. The congestion layer needs enough tracked movement to estimate a condition.
+The dashboard opens with the latest six camera readings for the current source. Select an activity total to browse the matching cameras. A crossed-out camera stays on the map while its feed is unavailable. A successful playback or a newer measurement clears that warning. A playback failure affects only the current viewer.
+
+- **Counting now** includes streams actively producing counts.
+- **On queue** includes cameras waiting for a scheduled turn, including those with an earlier reading. Playback-only mode has no queue.
+- **Measured** includes cameras with current or earlier readings. The volume indicator uses up to 45 seconds of analyzed video per feed. The congestion layer needs enough tracked movement to estimate a condition.
 
 Select a linked street or camera to watch live video. The player uses native HLS or the bundled hls.js library. Closing the panel or hiding the tab releases the stream. A new viewer never interrupts rotation.
 
 Keep the Mac awake and the Python service running. Closing a browser tab leaves the service working. Video downloads and inference consume bandwidth and power, and the local history grows over time. To pause automatically about 25 seconds after the dashboard stops checking in, start with `python3 traffic.py --while-open --open`. Use `--workers 0` for playback only or `--workers 1` for one rotation slot.
 
 During rotation, the general tracker uses optical flow between neural network detections, refreshing detections every two to five analysis frames depending on load. On nearly static background views with zero detections, inference can wait up to two seconds. The motion check uses the last empty detection frame as its reference. Fast or small vehicles may be missed. The accuracy figures below apply only to the separate Antapani model, which keeps its original detector cadence.
+
+## Night measurements
+
+Between 18:00 and 06:00 WIB the service checks a small grayscale sample at the beginning of each segment. Flat frames and bright scenes keep the daytime settings. Dim scenes with median brightness below 80 on a 0–255 scale get a shadow lift on the resized detector image. The line fitter and the dedicated dual-line model retain their original input. Viewer video is unchanged.
+
+For active dark scenes at 5 fps, detection can run every two sampled frames instead of three. A slower CPU increases the interval and idle feeds retain the empty-scene shortcut. This can increase inference work by up to about half at the nominal cadence. The worker count stays the same.
+
+Night movement estimates smooth bounding-box jitter. Weak motion requires repeated detections. A person without a detected bike cannot supply evidence of a stopped vehicle. Volume remains the fallback after a sufficient counting window. Results depend on visibility and camera placement.
 
 ## Daily traffic
 

@@ -7,9 +7,38 @@ const panelOpen=()=>!$('aside').hidden;
 const pad=()=>mobile()?[0,54]:[panelOpen()?-Math.min(198,innerWidth*.18):0,10];
 let map,flat,markers,ready=false,view3=true,tip;
 // A camera the service reports as unavailable shows a crossed-out camera instead of a colored dot.
-const offline=i=>connected&&states[i]?.status==='unavailable';
+// A pending retry, a missed status poll or selecting a marker is not a recovery.
+const failedFeeds=new Map(),recoveredStamp=new Map();
+const offline=i=>failedFeeds.has(i);
+function feedResult(i,available){
+ const wasOffline=offline(i);
+ if(available){
+  failedFeeds.delete(i);
+  recoveredStamp.set(i,states[i]?.stamp);
+ }else{
+  failedFeeds.set(i,currentTime());
+  recoveredStamp.delete(i);
+ }
+ if(offline(i)!==wasOffline){
+  render();refreshMap();if(!$('.dropdown').hidden)list()
+ }
+}
+function updateAvailability(){
+ for(const [key,row] of Object.entries(states)){
+  const i=Number(key);
+  if(row.status==='unavailable'){
+   if(!recoveredStamp.has(i)||recoveredStamp.get(i)!==row.stamp){
+    if(!offline(i))failedFeeds.set(i,0);
+    recoveredStamp.delete(i)
+   }
+  }else if(row.sourceTime){
+   if(row.sourceTime>failedFeeds.get(i))failedFeeds.delete(i);
+   recoveredStamp.delete(i)
+  }
+ }
+}
 const OFFLINE_ICON='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.5" fill="#24272b" stroke="#08090a" stroke-width="2"/><circle cx="12" cy="12" r="9.3" fill="none" stroke="#959da6" stroke-width=".9"/><path d="M6.4 9.4h7.6v5.2H6.4zM14.6 11.2l3.2-1.9v5.4l-3.2-1.9z" fill="#d3d7dc"/><path d="M6.6 6.6l10.8 10.8" stroke="#08090a" stroke-width="3.4" stroke-linecap="round"/><path d="M6.6 6.6l10.8 10.8" stroke="#ff7069" stroke-width="1.8" stroke-linecap="round"/></svg>');
-const hoverText=i=>offline(i)?'Offline · '+(states[i].message||'Stream unavailable')+' · Retrying automatically':null;
+const hoverText=i=>offline(i)?'Camera unavailable':null;
 const yellowRoads=['match',['get','class'],['motorway','trunk','primary','secondary'],'#fff21b',['tertiary','minor'],'#c4ae1c','#68632c'];
 const neutralRoads=['match',['get','class'],['motorway','trunk','primary','secondary'],'#858b91',['tertiary','minor'],'#60656a','#383d41'];
 const mapStyle={version:8,light:{anchor:'viewport',color:'#fff',intensity:.62,position:[1.3,205,40]},
@@ -92,6 +121,8 @@ function initMap(){
  map.addLayer({id:'offline-markers',type:'symbol',source:'cams',filter:['==',['get','offline'],true],layout:{'icon-image':'camera-offline','icon-allow-overlap':true,'icon-ignore-placement':true,'icon-pitch-alignment':'viewport','icon-size':['interpolate',['linear'],['zoom'],10,.42,13,.62,16,.9]}});
  for(const [layer,r,fill,w] of [['selection',32,'#ffee2440',0],['focus-ring',18,'#101010',2],['focus',10,['get','color'],1]])
  map.addLayer({id:layer,type:'circle',source:'cams',filter:['==','i',id],paint:{'circle-radius':r,'circle-color':fill,'circle-stroke-color':'#ffee29','circle-stroke-width':w}});
+ // Draw the unavailable glyph above the selected marker as well.
+ map.moveLayer('offline-markers');
  map.on('click',e=>{
  const f=map.queryRenderedFeatures([[e.point.x-6,e.point.y-6],[e.point.x+6,e.point.y+6]],{layers:['markers','offline-markers']});
  if(!f.length){
@@ -153,7 +184,7 @@ function paintTags(){
   if(drawn>=max)break;
   const selected=i===id;
   const rate=m.road||(m.rate===null?'':m.rate+'/min');
-  const label=selected&&!rate?(roadMode?'No estimate':m.usable?'Sampling':'No data'):'';
+  const label=selected&&offline(i)?'Offline':selected&&!rate?(roadMode?'No estimate':m.usable?'Sampling':'No data'):'';
   const w=(m.held?18:0)+(rate?rate.length*8+7:0)+(label?label.length*8+6:0)+18;
   const gap=selected?25:13;
   const options=[[x-w/2,y-32-gap],[x-w/2,y+gap],[x+gap,y-16],[x-w-gap,y-16]];
@@ -177,7 +208,7 @@ function paintTags(){
   el.style.width=w+'px';
   el.style.transform='translate('+Math.round(pos.l)+'px,'+Math.round(pos.t)+'px)';
   el.style.left='0';el.style.top='0';
-  const caption=title(i)+' · '+m.note;
+  const caption=title(i)+' · '+(hoverText(i)||m.note);
   if(el.title!==caption||el.dataset.label!==label||el.dataset.rate!==rate){
    el.title=caption;el.setAttribute('aria-label',caption);
    el.dataset.label=label;el.dataset.rate=rate;

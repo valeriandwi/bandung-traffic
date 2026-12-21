@@ -119,6 +119,38 @@ class Conditions(unittest.TestCase):
         for i in range(51,65):m.recent.append((i/5,[]))
         self.assertIsNone(m.score())
 
+    def test_night_queue_needs_real_vehicle_evidence(self):
+        import live
+        from traffic import Detections
+        for kind,bike,propagated,expected in [(0,False,False,None),(0,True,False,'stopped'),
+                                               (1,False,True,None),(1,False,False,'stopped')]:
+            motion=Movement(night=True)
+            gate=Counter([.05,.5,.95,.5])
+            frame=np.zeros((96,128,3),np.uint8)
+            for i in range(30):
+                frame[:12]=255*(i%2)
+                hits=Detections()
+                hits.extend((x+(.004 if i%2 else -.004),.5,.06,.1,kind,.85) for x in (.3,.5,.7))
+                if bike:hits.bikes.update(range(3))
+                gate.step(i/5,live.FlowHits(hits) if propagated and i else hits)
+                result=motion.step(i/5,gate,frame)
+            self.assertEqual(result and result['level'],expected)
+
+    def test_night_faint_motion_requires_confirmation(self):
+        from traffic import Detections
+        for moving,expected in [(False,None),(True,'moving')]:
+            motion=Movement(night=True)
+            gate=Counter([.05,.5,.95,.5])
+            frame=np.zeros((96,128,3),np.uint8)
+            for i in range(25):
+                frame[:12]=255*(i%2)
+                hits=Detections()
+                hits.extend((x+(.01*i if moving else 0),.5,.05,.1,0,.17) for x in (.2,.4,.6))
+                hits.bikes.update(range(3))
+                gate.step(i/5,hits)
+                result=motion.step(i/5,gate,frame)
+            self.assertEqual(result and result['level'],expected)
+
     def test_gap_discards_previous_motion(self):
         tracker=Counter([.1,.5,.9,.5])
         motion=Movement()

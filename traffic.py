@@ -82,6 +82,8 @@ def init():
         index={c['id']:i for i,c in enumerate(CAM)}
         evidence.update({index[k]:json.loads(v) for k,v in con.execute('SELECT * FROM evidence') if k in index})
         backoff.update({index[k]:n for k,n in con.execute('SELECT * FROM backoff') if k in index})
+        for i,n in backoff.items():
+            if n>0:state[i]=dict(status='unavailable')
         now=time.time()
         for k,v in con.execute('SELECT * FROM latest'):
             row=json.loads(v)
@@ -200,6 +202,23 @@ def decode(rows,dw,dh,sparse=False):
 
 DETECTORS={'original':('yolo11n.onnx',640,640),'fast':('rect512.onnx',512,384)}
 
+# Concave shadow lift with a taper at the highlights. Black and white stay fixed.
+def shadow_curve():
+    x=np.arange(256)/255.
+    return np.round(255*(x+.55*x*(1-x)**2)).astype(np.uint8)
+
+SHADOW_LUT=shadow_curve()
+
+def night_settings(frame,source_time):
+    """Probe once per segment, before letterboxing. Use Bandung time on any host."""
+    hour=dt.datetime.fromtimestamp(source_time,WIB).hour
+    if 6<=hour<18:return False,False
+    gray=cv2.cvtColor(cv2.resize(frame,(96,64)),cv2.COLOR_BGR2GRAY)
+    median=np.median(gray)
+    # A well-lit view needs no correction. Do not amplify a blank feed.
+    if median>96 or gray.std()<6:return False,False
+    return True,median<80
+
 class Detector:
     def __init__(self,shared=None,provider='CPUExecutionProvider',threads=3,profile='original'):
         self.buffer=None
@@ -224,7 +243,7 @@ class Detector:
             self.key=model_input.name
         except ImportError:
             self.net=cv2.dnn.readNetFromONNX(model)
-    def __call__(self,frame,rotation=None):
+    def __call__(self,frame,rotation=None,*,lift=False):
         h,w=frame.shape[:2]
         factor=min(self.width/w,self.height/h)
         dw,dh=max(1,round(w*factor)),max(1,round(h*factor))
@@ -237,6 +256,9 @@ class Detector:
             self.buffer.fill(114)
             self.last_size=(dw,dh)
         cv2.resize(frame,(dw,dh),dst=self.buffer[:dh,:dw])
+        if lift:
+            image=self.buffer[:dh,:dw]
+            cv2.LUT(image,SHADOW_LUT,dst=image)
         blob=self.blob
         np.multiply(self.buffer[:,:,::-1].transpose(2,0,1),np.float32(1/255.),out=blob[0])
         if self.session:
@@ -260,6 +282,7 @@ class Counter:
     """
     def __init__(self,gate,rotation=None):
         self.rotation=rotation
+        self.night=False
         self.start=np.array(gate[:2])
         self.axis=np.array(gate[2:])-self.start
         self.length=np.linalg.norm(self.axis)
@@ -317,6 +340,17 @@ class Counter:
             minimum=.35 if kind==2 and a['support'][1]<=1 else .45
             if not a['large'] and not a['confirmed'][kind] and a['peak'][kind]<minimum:return 1
         return kind
+
+    def repeated_bike(self,side,when,at,gap,peak):
+        for _,direction,t,u,g in self.recent_bikes:
+            if side!=direction:continue
+            dt,dx=abs(when-t),abs(at-u)
+            if dt<.16 and dx<min(gap,g):return True
+            # In glare, a rider and the bike can have displaced centres. Only
+            # merge simultaneous boxes or a weak trailing fragment of a track.
+            if self.night and dx<1.9*min(gap,g):
+                if dt<.06 or (peak<.10 and 0<when-t<.28):return True
+        return False
 
     def step(self,now,hits):
         tracks=self.tracks=[a for a in self.tracks if now-a['time']<.7]
@@ -383,13 +417,18 @@ class Counter:
                         and self.rotation.accepts(a,self.normal)):
                     kind=0
                 if kind is None:continue
+                # A rider beside a headlight can briefly be classified as a car.
+                # Only override that one weak vote on a narrow, fast track.
+                if (self.night and kind==1 and a['support'][1]==1 and a['peak'][1]<.32
+                        and (a['bike'] or a['support'][0]>=2 or a['peak'][0]>=.15) and w<.50*h
+                        and distance>(now-a['start_time'])*h):
+                    kind=0
                 if kind==0:
                     # A rider and bike can fragment into two tracks. Suppress a repeated
                     # crossing only at the same place, time and direction.
                     gap=.46*min(w,h)
                     self.recent_bikes=[r for r in self.recent_bikes if now-r[0]<1.]
-                    if any(crossed==s and abs(when-t)<.16 and abs(at-u)<min(gap,g)
-                           for _,s,t,u,g in self.recent_bikes):
+                    if self.repeated_bike(crossed,when,at,gap,a['peak'][0]):
                         a['done']=True
                         continue
                     self.recent_bikes.append((now,crossed,when,at,gap))
@@ -526,6 +565,7 @@ def segments(i,mode,model,external=None,sink=None):
             if not 0<duration<120:duration=0.
             rate=6 if calibrated else BACKGROUND_RATE
             n=decoded=last_sample=0
+            night=lift=False
             fast_mode=mode=='parallel' and rotating
             fast=live.Interframe(rotation=rotation) if not calibrated and fast_mode else None
             started=time.monotonic()
@@ -540,11 +580,20 @@ def segments(i,mode,model,external=None,sink=None):
                         time.sleep(max(0,started+(n-1)/fps-time.monotonic()))
                     source_time=previous_end-max(0,duration-n/fps)
                     if time.time()-previous_end>live.FRESH:raise ValueError('Decode falling behind')
+                    if not decoded:
+                        night,lift=night_settings(frame,source_time)
+                        # The dedicated counter and line fitter expect original detector scores.
+                        if calibrated or learning:lift=False
+                        motion.night=night
+                        if not calibrated:tracker.night=night
                     decoded+=1
                     if fast:
-                        hits=fast.step(model,verifier,frame,rate,False,None if learning else tracker.near_gate)
+                        hits=fast.step(model,verifier,frame,rate,False,None if learning else tracker.near_gate,
+                                       night=night and not learning,lift=lift)
                     else:
-                        hits=model(frame,rotation=rotation) if rotation is not None else model(frame)
+                        options={'rotation':rotation} if rotation is not None else {}
+                        if lift:options['lift']=True
+                        hits=model(frame,**options)
                     if calibrated:tracker.step(elapsed,hits,model.raw)
                     else:
                         if fast is None and verifier is not None:verifier.add(frame,model.raw,hits)
@@ -608,9 +657,12 @@ PUBLIC_FILES=frozenset("""
 """.split())
 
 
-def public_status(rows, now):
+def public_status(rows, now, *, rotation=False):
     fields=('status','counts','seconds','road','stamp','sourceTime','age')
-    return dict(version=2,now=now,states={
+    # Measured cameras can also be waiting for their next scheduled turn.
+    queued=[i for i in direct_ids if rows.get(i,{}).get('status') in
+            (None,'queued','held','recent','sampled')] if rotation else []
+    return dict(version=2,now=now,queued=queued,states={
         i:{key:row[key] for key in fields if key in row}
         for i,row in rows.items() if row.get('status')!='queued'
     })
@@ -661,7 +713,7 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 now=time.time()
                 rows=live.clean(state,now)
-            return self.send(public_status(rows,now))
+            return self.send(public_status(rows,now,rotation=rotating and active()))
         if path=='/daily':
             query=parse_qs(urlsplit(self.path).query)
             day=query.get('day',[None])[0]

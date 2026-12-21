@@ -60,6 +60,13 @@ class LivePlayer(unittest.TestCase):
                 self.data[BASE+'main.m3u8'] = raw
                 self.relay.playlist(0)
 
+    def test_dashboard_queue(self):
+        rows = {i:dict(status=s) for i,s in enumerate(
+            ['sampling','loading','unavailable','delayed','held','recent','queued'])}
+        self.assertEqual(t.public_status(rows,0)['queued'], [])
+        queue = set(t.public_status(rows,0,rotation=True)['queued'])
+        self.assertEqual(queue, set(t.direct_ids)-{0,1,2,3})
+
     def test_public_endpoints(self):
         data = {0:dict(status='recent', sourceTime=time.time(), counts=[1]*8,
                        seconds=12, profile='private', gate=[0,1,2,3], message='debug')}
@@ -90,7 +97,7 @@ class LivePlayer(unittest.TestCase):
                 model.assert_not_called()
                 self.assertEqual(t.heartbeat,0)
                 status = json.loads(request('/status'))
-                self.assertEqual(set(status),{'now','states','version'})
+                self.assertEqual(set(status),{'now','states','version','queued'})
                 self.assertEqual(set(status['states']['0']),{'sourceTime','status','counts','seconds'})
                 for name in ('','hls.light.min.js','player.js','atlas.js','app.js'):
                     self.assertTrue(request('/'+name))

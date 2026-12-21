@@ -3,6 +3,7 @@
 const Player=(()=>{
  const video=$('#picture video'),viewer=$('#viewer'),blank=$('#blank'),badge=$('#badge');
  const retry=$('#retryVideo'),message=$('#playerMessage');
+ const icon=$('#unavailableIcon');icon.src=OFFLINE_ICON;
  let stream=null,current=null,timer=null;
  function stop(){
   current=null;
@@ -26,6 +27,7 @@ const Player=(()=>{
   function unavailable(){
    if(current!==session)return;
    stop();
+   feedResult(i,false);icon.hidden=false;
    message.textContent='This camera is temporarily unavailable.';
    blank.hidden=retry.hidden=false;
    retry.onclick=()=>watch(i,cam);
@@ -33,6 +35,7 @@ const Player=(()=>{
   function loading(){
    if(current!==session)return;
    clearTimeout(timer);
+   icon.hidden=!offline(i);
    message.textContent='Opening live video…';
    blank.hidden=false;retry.hidden=badge.hidden=true;
    timer=setTimeout(unavailable,30000);
@@ -51,7 +54,7 @@ const Player=(()=>{
   video.onplaying=()=>{
    if(current!==session)return;
    clearTimeout(timer);
-   blank.hidden=true;badge.hidden=false;
+   blank.hidden=true;badge.hidden=false;feedResult(i,true);
   };
   video.onended=video.onerror=unavailable;
   if(video.canPlayType('application/vnd.apple.mpegurl')){

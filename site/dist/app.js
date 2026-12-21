@@ -1,4 +1,5 @@
 'use strict';
+let queued=new Set();
 let id=0,states={},cams=[],connected=false,filter='all',offset=0;
 const saved=new Set(JSON.parse(localStorage.getItem('atlas-favorites')||'[]'));
 const text=(q,s)=>$(q).textContent=s,hide=(q,b)=>$(q).hidden=b;
@@ -10,7 +11,7 @@ clock();setInterval(clock,1000);
 
 // Viewing a feed is local to this tab. Counts only come from scheduled measurements.
 function syncPlayer(){
- if(!panelOpen()||document.hidden||!cams[id])Player.stop();
+ if(!panelOpen()||$('#cameraDetail').hidden||document.hidden||!cams[id])Player.stop();
  else Player.watch(id,cams[id]);
 }
 function setPanel(open){
@@ -19,7 +20,12 @@ function setPanel(open){
  syncPlayer();scheduleTags();
 }
 $('#closePanel').onclick=()=>{setPanel(false);if(mobile())window.scrollTo(0,0)};
-$('#openPanel').onclick=()=>choose(id);
+function overview(){
+ hide('#overview',false);hide('#cameraDetail',true);
+ setPanel(true);$('aside').scrollTop=0;
+}
+$('#backToReadings').onclick=overview;
+$('#openPanel').onclick=()=>{overview();if(mobile())$('aside').scrollIntoView()};
 document.addEventListener('visibilitychange',syncPlayer);
 window.addEventListener('pagehide',Player.stop);
 window.addEventListener('pageshow',e=>{if(e.persisted)syncPlayer()});
@@ -58,12 +64,48 @@ function updateRegionCount(){
  return ids
 }
 
+const activity={
+ measured:i=>trafficAt(i).usable,
+ counting:i=>['sampling','tracking'].includes(reading(i).status)&&!!reading(i).counts,
+ queued:i=>queued.has(i)&&!offline(i),
+ failed:offline
+};
+function dashboard(){
+ const eligible=cams.map((_,i)=>i).filter(i=>inRegion(i)&&!cams[i].external);
+ const measured=eligible.filter(activity.measured);
+ text('#scope',eligible.length?'Camera activity · '+eligible.length:'Provider cameras');
+ for(const b of document.querySelectorAll('[data-directory]')){
+  const key=b.dataset.directory;
+  const count=key==='measured'?measured.length:eligible.filter(activity[key]).length;
+  b.querySelector('b').textContent=connected?count:'—';
+  b.disabled=!connected||!eligible.length;
+ }
+ text('#capacity',!eligible.length?'Live video only':connected?
+  eligible.filter(offline).length+' offline · '+measured.filter(i=>reading(i).status==='held').length+' from earlier visits':'');
+ const box=$('#readings');
+ const ids=measured.sort((a,b)=>states[b].sourceTime-states[a].sourceTime).slice(0,6);
+ const buttons=new Map(Array.from(box.children,b=>[Number(b.dataset.i),b]));
+ for(const [pos,i] of ids.entries()){
+  let b=buttons.get(i);
+  if(!b){
+   b=document.createElement('button');b.dataset.i=i;b.onclick=()=>choose(i);
+   const name=document.createElement('span');name.textContent=title(i);
+   name.append(document.createElement('small'));b.append(name,document.createElement('b'));
+  }
+  if(box.children[pos]!==b)box.insertBefore(b,box.children[pos]||null);
+  const road=roadMode&&condition(i),v=trafficAt(i);
+  b.querySelector('small').textContent=ago(Math.max(0,currentTime()-states[i].sourceTime))+' ago';
+  b.querySelector('b').textContent=offline(i)?'Offline':road?road.text:v.rate!==null?v.rate+'/min':sum(states[i].counts)+' crossings';
+  b.style.setProperty('--tone',road?.color||v.color);
+ }
+ while(box.children.length>ids.length)box.lastChild.remove();
+}
 function list(){
  const q=$('#query').value.trim().toLowerCase();
  const ids=cams.map((c,i)=>i).filter(i=>{
   const c=cams[i];
   if(!inRegion(i)||![c.cctv_name,c.dinas,c.region,roadLinks[i]?.name].join(' ').toLowerCase().includes(q))return false;
-  return filter==='all'||filter==='saved'&&saved.has(i)||filter==='measured'&&reading(i).counts||filter==='failed'&&offline(i)
+  return filter==='all'||filter==='saved'&&saved.has(i)||activity[filter]?.(i)
  });
  text('#found',ids.length+(ids.length===1?' camera':' cameras'));
  const box=$('#list');box.replaceChildren();
@@ -81,7 +123,7 @@ function dropdown(on){hide('.dropdown',!on);if(on)list()}
 $('#region').onchange=()=>{
  $('#query').value='';filter='all';document.querySelectorAll('#filters button').forEach(b=>b.classList.toggle('on',b.dataset.f==='all'));
  const ids=updateRegionCount();
- if(!ids.includes(id)&&ids.length){setPanel(false);id=ids[0]}
+ if(!ids.includes(id)&&ids.length){id=ids[0];overview()}
  render();
  refreshMap();city();dropdown(true)
 };
@@ -90,16 +132,25 @@ $('#listToggle').onclick=()=>dropdown($('.dropdown').hidden);$('#done').onclick=
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#explore'))dropdown(false)});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')dropdown(false)});
 document.querySelectorAll('#filters button').forEach(b=>b.onclick=()=>{filter=b.dataset.f;$('#filters .on').classList.remove('on');b.classList.add('on');list()});
+document.querySelectorAll('[data-directory]').forEach(b=>b.onclick=()=>{
+ $('#query').value='';
+ const tab=$('#filters [data-f="'+b.dataset.directory+'"]');
+ tab.click();hide('.dropdown',false);$('#list').scrollTop=0;
+ if(mobile())window.scrollTo(0,0);
+ tab.focus({preventScroll:true})
+});
 $('#save').onclick=()=>{if(saved.has(id))saved.delete(id);else saved.add(id);localStorage.setItem('atlas-favorites',JSON.stringify([...saved]));render()};
 
 function choose(i){
  if(!cams[i])return;
  id=Number(i);dropdown(false);$('#query').value='';
+ hide('#overview',true);hide('#cameraDetail',false);
  render();setPanel(true);refreshMap();center(id);
  $('aside').scrollTop=0;
  if(mobile())$('aside').scrollIntoView({block:'start'});
 }
 function render(){
+ dashboard();
  const cam=cams[id],r=reading(id),volume=trafficAt(id),counts=r.counts;
  text('#provider',cam.region==='Kota Bandung'?'Pelindung Bandung':cam.region+' · Open player');
  $('#provider').href=cam.source||'https://pelindung.bandung.go.id/';
@@ -138,15 +189,15 @@ async function refreshStatus(){
   const s=await (await call('/status')).json();
   if(!s.states||s.version!==2)throw Error();
   offset=s.now-Date.now()/1000;
-  states=s.states;connected=true;
+  states=s.states;queued=new Set(s.queued);connected=true;updateAvailability();
  }catch{
-  states={};connected=false;
+  states={};queued.clear();connected=false;
  }finally{
   setTimeout(refreshStatus,3000)
  }
  const sig=cams.map((_,i)=>{
   const r=reading(i),road=condition(i);
-  return [states[i]?.status,r.status,trafficAt(i).rate,road?.level,road?.held,r.status==='held'?Math.floor(r.age/60):''].join('/')
+  return [offline(i),queued.has(i),states[i]?.status,r.status,trafficAt(i).rate,road?.level,road?.held,r.status==='held'?Math.floor(r.age/60):''].join('/')
  }).join('|');
  if(latest!==sig){refreshMap();if(!$(".dropdown").hidden)list();latest=sig}
  render()
@@ -161,6 +212,7 @@ async function start(){
  const camera=new URLSearchParams(location.search).get('camera');
  const open=camera!==null&&/^\d+$/.test(camera)&&!!cams[Number(camera)];
  if(open)id=Number(camera);
- updateRegionCount();render();setPanel(open);initMap();refreshStatus();
+ hide('#overview',open);hide('#cameraDetail',!open);
+ updateRegionCount();render();setPanel(true);initMap();refreshStatus();
 }
 start().catch(e=>{console.error(e);hide('#notice',false);text('#notice','Could not load the atlas. Refresh the page.')});

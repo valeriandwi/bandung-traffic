@@ -208,6 +208,24 @@ class AllFeeds(unittest.TestCase):
         finally:pool.workers.shutdown()
         self.assertEqual(segments[:6],[5,5,5,6,6,6])
         self.assertEqual(env['state'][5]['status'],'recent')
+    def test_offline_marker_during_retry(self):
+        state={0:dict(status='unavailable')}
+        def retry(i,*args):
+            self.assertEqual(state[i]['status'],'unavailable')
+            raise ValueError('Stale source')
+        env={**vars(t),'rotating':True,'active':lambda:True,'segments':retry,'state':state,'assignments':{}}
+        pool=live.CameraPool(env,1)
+        self.addCleanup(pool.workers.shutdown)
+        with self.assertRaises(ValueError):pool.step(0,None)
+        self.assertEqual(state[0]['status'],'unavailable')
+        def recovered(i,*args):
+            self.assertEqual(state[i]['status'],'unavailable')
+            state[i]=dict(status='sampling',sourceTime=time.time(),counts=[0]*8)
+            yield 0
+        env['segments']=recovered
+        pool.step(0,None)
+        self.assertEqual(state[0]['status'],'recent')
+
     def test_error_isolation(self):
         def fail(*args):raise ValueError('Offline test stream')
         env={**vars(t),'rotating':True,'active':lambda:True,'segments':fail,'state':{},'assignments':{}}

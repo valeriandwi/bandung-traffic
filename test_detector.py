@@ -8,6 +8,33 @@ import live
 from traffic import Detector, WEB, Counter, Antapani, decode
 
 class DetectionTests(unittest.TestCase):
+    def test_night_gate_uses_bandung_time_and_luminance(self):
+        from traffic import night_settings,SHADOW_LUT
+        road=np.full((64,96,3),52,np.uint8)
+        road[:,10:16]=248
+        self.assertEqual(night_settings(road,11*3600),(True,True))  # 18:00 WIB
+        self.assertEqual(night_settings(road,23*3600),(False,False)) # 06:00 WIB
+        self.assertEqual(night_settings(road,22*3600),(True,True))
+        road[:,16:]=88
+        self.assertEqual(night_settings(road,13*3600),(True,False))
+        road[:,16:]=153
+        self.assertEqual(night_settings(road,13*3600),(False,False))
+        self.assertEqual(night_settings(road*0,13*3600),(False,False))
+        self.assertTrue(np.all(np.diff(SHADOW_LUT.astype(int))>=0))
+        self.assertGreater(SHADOW_LUT[52],52)
+        self.assertEqual((SHADOW_LUT[0],SHADOW_LUT[255]),(0,255))
+
+    def test_night_stride_only_on_active_feeds_with_cpu_headroom(self):
+        frame=np.zeros((96,128,3),np.uint8)
+        for night,cost,active,expected in [(False,.05,True,3),(True,.05,True,2),
+                                           (True,.05,False,3),(True,1,True,5)]:
+            flow=live.Interframe()
+            flow.stride=3
+            flow.cost=cost
+            flow.step(lambda f:[(.5,.5,.1,.1,1,.7)] if active else [],None,
+                      frame,5,False,night=night)
+            self.assertEqual(flow.stride,expected)
+
     def test_idle_and_wakeup(self):
         calls=[]
         def detect(frame):
@@ -142,6 +169,31 @@ class ClassificationTests(unittest.TestCase):
         for i,x in enumerate([.46,.48,.52]):
             gate.step(i*.2,self.detect((x,.40,.24,.30,5,.33),(.75,.49,.12,.12,2,.75)))
         self.assertEqual(gate.counts[3]+gate.counts[7],1)
+
+    def test_night_glare_duplicate_and_adjacent_vehicles(self):
+        for offset,expected in [(.025,1),(.06,2)]:
+            gate=Counter([.5,.05,.5,.95])
+            gate.night=True
+            for i,x in enumerate([.44,.48,.52,.56]):
+                gate.step(i*.2,[(x,y,.035,.1,0,.8) for y in (.48,.48+offset)])
+            self.assertEqual(sum(gate.counts),expected)
+
+    def test_glare_fragment_does_not_hide_opposite_or_confirmed_rider(self):
+        gate=Counter([.5,.05,.5,.95])
+        gate.night=True
+        gate.recent_bikes=[(2,1,2,.32,.02)]
+        self.assertTrue(gate.repeated_bike(1,2.22,.34,.02,.07))
+        self.assertFalse(gate.repeated_bike(-1,2.22,.34,.02,.07))
+        self.assertFalse(gate.repeated_bike(1,2.22,.34,.02,.75))
+        self.assertFalse(gate.repeated_bike(1,2.50,.34,.02,.07))
+
+    def test_night_mixed_votes_preserve_confirmed_car(self):
+        for kinds,expected in [([0,0,1],0),([1,1,0],1)]:
+            gate=Counter([.5,.05,.5,.95])
+            gate.night=True
+            for i,k in enumerate(kinds):
+                gate.step(i*.2,[(.43+.05*i,.5,.034,.1,k,.10 if k==0 else .28)])
+            self.assertEqual(gate.counts[expected]+gate.counts[expected+4],1)
 
     def test_suppress_only_nearby_repeat_crossings(self):
         for y,expected in [(.485,1),(.65,2)]:

@@ -244,7 +244,7 @@ class CameraPool:
             old=e['state'].get(i,{})
             now=time.time()
             # Keep the last reading on the map until this turn has new video.
-            if not fresh(old,now) and not holdable(old,now):
+            if old.get('status')!='unavailable' and not fresh(old,now) and not holdable(old,now):
                 e['state'][i]=dict(status='loading',mode='parallel',stamp=e['stamp']())
         try:
             if context is None:
@@ -256,7 +256,9 @@ class CameraPool:
             e['regional'].cache.pop(e['CAM'][i]['id'],None)
             note=str(ex)[:48] if type(ex)==ValueError else type(ex).__name__
             with e['LOCK']:
-                e['state'][i]=dict(status='delayed' if note in ('Decode falling behind','Delayed segment','Stale source') else 'unavailable',message=note,stamp=e['stamp'](),mode='parallel')
+                delayed=note in ('Decode falling behind','Delayed segment','Stale source')
+                retry=e['state'].get(i,{}).get('status')=='unavailable'
+                e['state'][i]=dict(status='delayed' if delayed and not retry else 'unavailable',message=note,stamp=e['stamp'](),mode='parallel')
             raise
         finally:
             with e['LOCK']:
@@ -358,7 +360,7 @@ class Interframe:
             x+=float(dx)/W;y+=float(dy)/H
             if .012<x<.988 and .012<y<.988:out.append((x,y,w,h,k,score*.94))
         return out
-    def step(self,model,verifier,frame,rate,focused,near_gate=None,*,gray=None):
+    def step(self,model,verifier,frame,rate,focused,near_gate=None,*,gray=None,night=False,lift=False):
         import cv2, math
         small=gray if gray is not None else cv2.cvtColor(cv2.resize(frame,(384,288)),cv2.COLOR_BGR2GRAY)
         self.since_detection+=1
@@ -374,12 +376,21 @@ class Interframe:
                 return []
         if self.remaining<=0:
             start=time.monotonic()
-            self.hits=model(frame) if self.rotation is None else model(frame,rotation=self.rotation)
+            options={'rotation':self.rotation} if self.rotation is not None else {}
+            if lift:options['lift']=True
+            self.hits=model(frame,**options)
             if verifier is not None:verifier.add(frame,model.raw,self.hits)
             self.empty_reference=None if self.hits or focused else small
             self.since_detection=0
-            self.cost=.6*self.cost+.4*(time.monotonic()-start)
-            self.stride=max(FOCUS_STRIDE if focused else BACKGROUND_STRIDE,min(5,math.ceil(self.cost*rate*1.5)))
+            # Seed a new night turn with the first real inference time. A fixed
+            # warm-up guess can otherwise shift every subsequent sample by a frame.
+            elapsed=time.monotonic()-start
+            self.cost=elapsed if night and self.stride==1 else .6*self.cost+.4*elapsed
+            # Headlights can obscure a rider between inferences. On active night
+            # feeds shorten the 5 fps gap to 0.4 s, subject to the same CPU limit.
+            stride=FOCUS_STRIDE if focused else BACKGROUND_STRIDE
+            if night and rate==5 and self.hits:stride=min(stride,2)
+            self.stride=max(stride,min(5,math.ceil(self.cost*rate*1.5)))
             self.remaining=self.stride-1
         else:
             previous=self.hits
