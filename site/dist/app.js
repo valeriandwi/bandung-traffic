@@ -31,7 +31,6 @@ window.addEventListener('pagehide',Player.stop);
 window.addEventListener('pageshow',e=>{if(e.persisted)syncPlayer()});
 $('#help').onclick=()=>modal.showModal();
 $('#close').onclick=()=>modal.close();
-hide('#dailyOpen',document.documentElement.hasAttribute('data-server'));
 function currentTime(){return Date.now()/1000+offset}
 const HOLD=3600, VOLUME_SECONDS=12;
 const ago=s=>s<90?Math.round(s)+' s':s<5400?Math.round(s/60)+' min':Math.round(s/3600)+' h';
