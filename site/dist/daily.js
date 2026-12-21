@@ -19,7 +19,7 @@ const hours=list=>{
 function show(){
  const empty=!report||(!report.cameras&&!report.roads.length);
  box.querySelector('#dailyEmpty').hidden=!empty;box.querySelector('#dailyBody').hidden=empty;
- if(empty){box.querySelector('#dailyEmpty').textContent=report?`No counted traffic saved for ${report.day} yet.`:'Connect Python to see daily estimates from the saved history.';return}
+ if(empty){box.querySelector('#dailyEmpty').textContent=report?`No counted traffic saved for ${report.day} yet.`:'Daily traffic is temporarily unavailable. Please try again.';return}
  box.querySelector('#dailyVehicles').textContent=fmt(report.vehicles);
  box.querySelector('#dailyScope').textContent=`${report.cameras} cameras · covers ${report.hours.length} of 24 hours (${hours(report.hours)} WIB) · ${fmt(report.congestionReadings)} congestion readings`;
  box.querySelector('#dailyTypes').innerHTML=Object.entries(report.byType).map(([k,v])=>`<span>${TYPES[k]}<b>${fmt(v)}</b></span>`).join('');

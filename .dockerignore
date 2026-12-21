@@ -1,5 +1,6 @@
 *
 !*.py
+!rotation-model.json
 !riders.json
 !riders-fast.json
 !twowheel.json
@@ -13,3 +14,6 @@
 !site/dist/**
 site/.git
 site/.openai
+site/dist/*.csv
+site/dist/*.mp4
+site/dist/poster.jpg

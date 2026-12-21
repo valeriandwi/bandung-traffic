@@ -7,8 +7,8 @@ class AllFeeds(unittest.TestCase):
     def test_default_coverage(self):
         self.assertEqual(len(live.direct(t.CAM)),506)
         self.assertGreater(live.capacity(506),1)
-        self.assertEqual(live.capacity(506,0),1)
-        self.assertEqual(live.capacity(506,505),506)
+        self.assertEqual(live.capacity(506,0),0)
+        self.assertEqual(live.capacity(506,505),505)
         # Slots follow measured CPU cost per real-time feed, within memory and the download cap.
         self.assertEqual(live.capacity(506,cores=4,available=16*1024**3),13)
         self.assertEqual(live.capacity(506,cores=8,available=16*1024**3),live.MAX_SLOTS)
@@ -68,16 +68,16 @@ class AllFeeds(unittest.TestCase):
             time.sleep(.002)
             with lock:active.remove(i)
             yield 3
-        env={**vars(t),'selected':68,'rotating':True,'active':lambda:True,'segments':frames,'state':{},'assignments':{}}
+        env={**vars(t),'rotating':True,'active':lambda:True,'segments':frames,'state':{},'assignments':{}}
         pool=live.CameraPool(env,4)
         pool.turn_seconds=0
         async def scenario():
             top=asyncio.create_task(pool.run())
             for n in range(200):
                 await asyncio.sleep(.01)
-                if len(seen)==505:break
+                if len(seen)==len(t.direct_ids):break
             self.assertEqual(len(pool.jobs),4)
-            self.assertEqual(seen,set(t.direct_ids)-{68})
+            self.assertEqual(seen,set(t.direct_ids))
             self.assertEqual(max(peak),4)
             self.assertFalse(held)
             pool.stop.set()
@@ -91,10 +91,10 @@ class AllFeeds(unittest.TestCase):
             with lock:visits.append(i)
             if i in offline:raise ValueError('Offline test stream')
             yield .001
-        env={**vars(t),'selected':68,'rotating':True,'active':lambda:True,'segments':frames,'state':{},'assignments':{}}
+        env={**vars(t),'rotating':True,'active':lambda:True,'segments':frames,'state':{},'assignments':{}}
         pool=live.CameraPool(env,4)
         pool.turn_seconds=0
-        healthy=set(t.direct_ids)-{68}-offline
+        healthy=set(t.direct_ids)-offline
         async def scenario():
             top=asyncio.create_task(pool.run())
             for n in range(600):
@@ -112,7 +112,7 @@ class AllFeeds(unittest.TestCase):
         self.assertEqual(len([i for i in first if i not in offline]),n)
         self.assertEqual(sorted(i for i in first if i in offline),sorted(offline))
         self.assertTrue(healthy<=set(second[:n+3]))
-        self.assertFalse(set(visits)&{68})
+        self.assertIn(68,visits)
     def test_offline_feeds_rest_by_passes(self):
         clock=[0.]
         r=live.Rotation(range(6),clock=lambda:clock[0])
@@ -159,7 +159,7 @@ class AllFeeds(unittest.TestCase):
         info=live.coverage(out,506,4)
         self.assertEqual((info['held'],info['freshCounts'],info['measured'],info['offline']),(1,0,1,1))
         # A new turn leaves the held reading in place until its own video arrives.
-        env={**vars(t),'selected':68,'rotating':True,'active':lambda:True,'segments':None,'state':{0:dict(data[0],sourceTime=time.time()-600)},'assignments':{}}
+        env={**vars(t),'rotating':True,'active':lambda:True,'segments':None,'state':{0:dict(data[0],sourceTime=time.time()-600)},'assignments':{}}
         seen=[]
         def frames(i,mode,model,wanted):
             seen.append(env['state'][i]['status'])
@@ -185,7 +185,7 @@ class AllFeeds(unittest.TestCase):
         self.assertIsNone(live.clean({0:dict(status='recent',sourceTime=100,windowSeconds=14,windowCounts=[1]*8,road=jam)},100+live.HOLD+1)[0].get('road'))
     def test_turn_gathers_enough_video_for_a_rate(self):
         segments=[]
-        env={**vars(t),'selected':68,'rotating':True,'active':lambda:True,'state':{},'assignments':{}}
+        env={**vars(t),'rotating':True,'active':lambda:True,'state':{},'assignments':{}}
         def frames(i,mode,model,wanted):
             seconds=0
             while True:
@@ -210,12 +210,12 @@ class AllFeeds(unittest.TestCase):
         self.assertEqual(env['state'][5]['status'],'recent')
     def test_error_isolation(self):
         def fail(*args):raise ValueError('Offline test stream')
-        env={**vars(t),'selected':68,'rotating':True,'active':lambda:True,'segments':fail,'state':{},'assignments':{}}
+        env={**vars(t),'rotating':True,'active':lambda:True,'segments':fail,'state':{},'assignments':{}}
         pool=live.CameraPool(env,2)
         with self.assertRaises(ValueError):pool.step(0,None)
         self.assertFalse(env['assignments'])
         self.assertEqual(env['state'][0]['status'],'unavailable')
-        self.assertEqual(pool.step(68,None),(0,None))
+        self.assertTrue(pool.enabled(68))
         env['rotating']=False
         self.assertEqual(pool.step(0,None),(0,None))
         pool.workers.shutdown()

@@ -40,7 +40,7 @@ def receive(folder,env):
                 for i,v in list(env['state'].items()):
                     if v.get('mode')=='fleet' and i not in incoming:env['state'].pop(i)
                 for i,v in incoming.items():
-                    if i!=env['selected'] and i not in env['assignments']:env['state'][i]=v
+                    if i not in env['assignments']:env['state'][i]=v
         except (OSError,TypeError,ValueError,AttributeError) as e:
             print('Fleet snapshot error',e,flush=True)
         time.sleep(3)

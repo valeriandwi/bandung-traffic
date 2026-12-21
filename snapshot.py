@@ -1,4 +1,4 @@
-"""Export dated aggregate traffic samples for the static map. No video or connection data."""
+"""Export dated aggregate traffic samples for offline review. No video or connection data."""
 from pathlib import Path
 import sqlite3,json,datetime as dt,sys,collections
 import traffic as t
@@ -27,7 +27,8 @@ def archive(paths):
 if __name__=='__main__':
     rows=archive([t.history]+[Path(p) for p in sys.argv[1:]])
     if not rows:raise SystemExit('No calibrated segments of 12 seconds or more')
-    p=t.WEB/'traffic-samples.json'
+    p=t.ROOT/'data'/'traffic-samples.json'
+    p.parent.mkdir(exist_ok=True)
     p.write_text(json.dumps(rows,separators=(',',':')))
     def classify(v):
         a,b=sum(v['counts'][:4]),sum(v['counts'][4:])

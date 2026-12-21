@@ -29,7 +29,7 @@ MAX_SLOTS=16
 
 def capacity(count,workers=None,cores=None,available=None):
     if count==0:return 0
-    if workers is not None:return max(1,min(count,1+workers))
+    if workers is not None:return max(0,min(count,workers))
     cores=cores or os.cpu_count() or 2
     limit=MAX_SLOTS
     if available is None:
@@ -232,7 +232,7 @@ class CameraPool:
         return order
     def enabled(self,i):
         e=self.env
-        return not self.stop.is_set() and e['active']() and e['rotating'] and i!=e['selected']
+        return not self.stop.is_set() and e['active']() and e['rotating']
     def ready(self,i):
         return self.enabled(i) and i not in self.env['assignments']
     def step(self,i,context):

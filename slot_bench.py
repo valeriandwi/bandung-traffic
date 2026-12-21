@@ -71,7 +71,7 @@ def main():
     threading.Thread(target=watch,daemon=True).start()
     # Extra slots use other cameras that already have a counting line, so every slot does the same work.
     kind=t.profile_for(opts.camera)[0]
-    cams=[opts.camera]+[c for c in t.direct_ids if c not in (opts.camera,t.selected) and t.profile_for(c)[0]==kind][:opts.slots-1]
+    cams=[opts.camera]+[c for c in t.direct_ids if c!=opts.camera and t.profile_for(c)[0]==kind][:opts.slots-1]
     def run(i):
         # Stop after the last completed segment. Checking the sequence number
         # inside wanted() used to cancel the final turn before decoding it.

@@ -1,13 +1,13 @@
 """Bandung live traffic. Local, CPU-only inference with OpenCV and YOLO11n.
 Run python3 traffic.py --open. See README.md for operating limits.
 """
-import argparse, csv, datetime as dt, email.utils, io, json, math, os, re
+import argparse, datetime as dt, email.utils, json, math, os
 import signal, sqlite3, tempfile, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit, urljoin, parse_qs
+from urllib.parse import urlsplit, parse_qs
 import mimetypes
-import rotation_model
+import playback, rotation_model
 import riders, regional, calibrate, twowheel, congestion, live, daily
 import cv2
 import numpy as np
@@ -20,7 +20,7 @@ CAM = json.loads((WEB/'cameras.json').read_text())
 ROAD_LINKS = json.loads((WEB/'road-links.json').read_text())
 PORT = 8765
 LOCAL = f'http://127.0.0.1:{PORT}'
-# Extra browser origins allowed to call the local API, e.g. a hosted copy of site/dist:
+# Browser origins allowed to call the API through a local reverse proxy.
 # ATLAS_ORIGINS='https://example.org https://other.example'
 ORIGINS = {LOCAL, f'http://localhost:{PORT}', *os.environ.get('ATLAS_ORIGINS', '').split()}
 WIB = dt.timezone(dt.timedelta(hours=7))
@@ -30,18 +30,16 @@ COCO = {1:0, 3:0, 2:1, 7:2, 5:3}
 cv2.setNumThreads(3)
 LOCK = threading.RLock()
 state = {}
-selected, rotating, heartbeat = 68, True, 0
+rotating, heartbeat = True, 0
 continuous,paused=False,False
 slots=1
 pool=None
 fleet_mode=False
 direct_ids=live.direct(CAM)
 source_clock=threading.local()
-custom, images, assignments = {}, {}, {}
-# Frames per second analysed by the selected camera and by a background slot.
-FOCUS_RATE, BACKGROUND_RATE = 12, 5
-# --dense analyses background slots like the selected camera. It finds about three times as
-# many motorcycles on the Antapani test clip and costs about three times the CPU per slot.
+custom, assignments = {}, {}
+# Playback never consumes a detector slot.
+BACKGROUND_RATE = 5
 DENSE_RATE, DENSE_STRIDE, DENSE_CPU = 12, 2, 3
 # Learning progress per feed and failure counts per feed. Both survive a restart, see save().
 evidence, backoff = {}, {}
@@ -476,7 +474,7 @@ def segments(i,mode,model,external=None,sink=None):
     def wanted():
         if (profile,gate)!=profile_for(i):return False
         if external is not None:return external()
-        return active() and ((i==selected) if mode=='focus' else (rotating and i!=selected))
+        return active() and rotating
     calibrated=profile=='antapani-v2'
     learning=profile=='learning'
     rotation=ROTATION_MODEL if (not calibrated and not learning and mode in ('rotation','parallel','server')
@@ -526,9 +524,9 @@ def segments(i,mode,model,external=None,sink=None):
             if not 1<=fps<=100:fps=25.
             duration=cap.get(cv2.CAP_PROP_FRAME_COUNT)/fps
             if not 0<duration<120:duration=0.
-            rate=6 if calibrated else FOCUS_RATE if mode=='focus' else BACKGROUND_RATE
+            rate=6 if calibrated else BACKGROUND_RATE
             n=decoded=last_sample=0
-            fast_mode=mode in ('focus','parallel') and rotating and slots>1
+            fast_mode=mode=='parallel' and rotating
             fast=live.Interframe(rotation=rotation) if not calibrated and fast_mode else None
             started=time.monotonic()
             try:
@@ -538,13 +536,13 @@ def segments(i,mode,model,external=None,sink=None):
                     if n>1 and int((n-1)*rate/fps)==int((n-2)*rate/fps):continue
                     ok,frame=cap.retrieve()
                     if not ok:continue
-                    if mode in ('focus','parallel'):
+                    if mode=='parallel':
                         time.sleep(max(0,started+(n-1)/fps-time.monotonic()))
                     source_time=previous_end-max(0,duration-n/fps)
                     if time.time()-previous_end>live.FRESH:raise ValueError('Decode falling behind')
                     decoded+=1
                     if fast:
-                        hits=fast.step(model,verifier,frame,rate,mode=='focus',None if learning else tracker.near_gate)
+                        hits=fast.step(model,verifier,frame,rate,False,None if learning else tracker.near_gate)
                     else:
                         hits=model(frame,rotation=rotation) if rotation is not None else model(frame)
                     if calibrated:tracker.step(elapsed,hits,model.raw)
@@ -561,27 +559,10 @@ def segments(i,mode,model,external=None,sink=None):
                         if road:road=measured={**road,'observed':round(source_time,2)}
                         # Until this turn has enough tracks, keep the camera's last congestion estimate.
                         else:road=live.carry_road(state.get(i),time.time())
-                    if mode=='focus' or (sink and sink.preview(i)):
-                        frame=cv2.resize(frame,(720,round(720*frame.shape[0]/frame.shape[1])))
-                        h,w=frame.shape[:2]
-                        boxes=tracker.gates[0] if calibrated else tracker
-                        for j,(x,y,bw,bh,_,conf) in enumerate(hits):
-                            k=boxes.preview_kind(j)
-                            if k is None:continue
-                            l,t=int((x-bw/2)*w),int((y-bh/2)*h)
-                            cv2.rectangle(frame,(l,t),(int((x+bw/2)*w),int((y+bh/2)*h)),(63,236,255),1)
-                            cv2.putText(frame,LABEL[k],(l,max(t-4,13)),0,.45,(60,245,255),1,cv2.LINE_AA)
-                        if calibrated:
-                            for _,x,y in tracker.flash:
-                                cv2.circle(frame,(round(x*w/640),round(y*h/480)),11,(30,255,105),3)
-                        jpg=cv2.imencode('.jpg',frame,[cv2.IMWRITE_JPEG_QUALITY,77])[1].tobytes()
-                        if sink:sink.image(i,jpg)
-                        else:
-                            with LOCK:images.clear();images[i]=jpg
                     window_seconds,window_counts=window.sample(source_time,tracker.counts,(n-last_sample)/fps)
                     last_sample=n
                     with LOCK:
-                        state[i]=dict(detectorStride=fast.stride if fast else 1,windowSeconds=window_seconds,windowCounts=None if learning else window_counts,road=road,sourceTime=round(source_time,2),status='tracking' if mode in ('focus','server') else 'sampling',stamp=stamp(),seconds=round(elapsed,1),counts=None if learning else tracker.counts.copy(),mode=mode,gate=gate,profile=profile,tracks=len(tracker.evidence) if learning else 0)
+                        state[i]=dict(detectorStride=fast.stride if fast else 1,windowSeconds=window_seconds,windowCounts=None if learning else window_counts,road=road,sourceTime=round(source_time,2),status='tracking' if mode=='server' else 'sampling',stamp=stamp(),seconds=round(elapsed,1),counts=None if learning else tracker.counts.copy(),mode=mode,gate=gate,profile=profile,tracks=len(tracker.evidence) if learning else 0)
             finally:
                 cap.release()
                 if decoded:del frame
@@ -616,33 +597,24 @@ def segments(i,mode,model,external=None,sink=None):
         if mode=='rotation':break
         if mode=='parallel':yield .2
 
-def worker(mode,model):
-    while True:
-        if not active():
-            time.sleep(.5);continue
-        i=selected
-        if i in assignments:
-            time.sleep(.2);continue
-        with LOCK:
-            if i in assignments:continue
-            assignments[i]=mode
-            state[i]=dict(status='loading',mode=mode,stamp=stamp())
-        try:
-            process(i,mode,model)
-        except Exception as exc:
-            regional.cache.pop(CAM[i]['id'],None)
-            note=str(exc)[:48] if type(exc)==ValueError else type(exc).__name__
-            with LOCK:state[i]=dict(status='delayed' if note in ('Decode falling behind','Delayed segment','Stale source') else 'unavailable',message=note,stamp=stamp(),mode=mode)
-            print(i,note,flush=True)
-        finally:
-            with LOCK:
-                assignments.pop(i,None)
-                if state[i]['status'] not in ('unavailable','delayed'):
-                    state[i]['status']='recent' if state[i].get('seconds') else 'waiting'
-        if state[i]['status'] in ('unavailable','delayed'):
-            for _ in range(60):
-                if selected!=i or not active():break
-                time.sleep(.5)
+# The viewer can read current measurements but cannot alter the scheduler.
+relay=playback.Relay(CAM,fetch)
+PUBLIC_FILES=frozenset("""
+    index.html styles.css app.js atlas.js daily.js vehicles.js player.js
+    cameras.json road-links.json manrope.woff2 manrope-license.txt
+    maplibre-gl.css maplibre-gl.js maplibre-license.txt leaflet.css leaflet.js
+    leaflet-license.txt leaflet.markercluster.js MarkerCluster.css cluster-license.txt
+    hls.light.min.js hls-license.txt
+""".split())
+
+
+def public_status(rows, now):
+    fields=('status','counts','seconds','road','stamp','sourceTime','age')
+    return dict(version=2,now=now,states={
+        i:{key:row[key] for key in fields if key in row}
+        for i,row in rows.items() if row.get('status')!='queued'
+    })
+
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a):pass
@@ -651,7 +623,7 @@ class Handler(BaseHTTPRequestHandler):
     def static(self,path):
         """A page file that any origin may load, such as the font a public proxy's page requests."""
         name=path.lstrip('/') or 'index.html'
-        return self.command=='GET' and '/' not in name and (WEB/name).is_file()
+        return self.command=='GET' and name in PUBLIC_FILES and (WEB/name).is_file()
     def host_allowed(self):
         return self.headers.get('Host') in ('127.0.0.1:8765','localhost:8765')
     def send(self,obj=b'',mime='application/json',code=200):
@@ -659,7 +631,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         if self.headers.get('Origin') in ORIGINS:
             self.send_header('Access-Control-Allow-Origin',self.headers['Origin'])
-            self.send_header('Access-Control-Allow-Methods','GET,POST,OPTIONS')
+            self.send_header('Access-Control-Allow-Methods','GET,OPTIONS')
             self.send_header('Access-Control-Allow-Headers','Content-Type')
             self.send_header('Access-Control-Allow-Private-Network','true')
         self.send_header('Content-Type',mime)
@@ -671,36 +643,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self.send(code=204 if self.allowed() else 403)
     def do_POST(self):
-        global selected,rotating,heartbeat,paused
-        if not self.allowed() or self.path!='/control' or self.headers.get('Content-Type')!='application/json':return self.send(code=403)
-        try:
-            data=json.loads(self.rfile.read(min(int(self.headers.get('Content-Length','0')),1024)))
-            i=int(data['id'])
-            if not 0<=i<len(CAM):raise ValueError
-            if CAM[i].get('external'):raise ValueError
-            if data.get('relearn'):
-                if i==68 or i in custom:raise ValueError
-                with db() as con:
-                    con.execute('REPLACE INTO learned VALUES (?,?)',(CAM[i]['id'],'{}'))
-                with LOCK:automatic.pop(i,None)
-                forget(i)
-            elif data.get('reset'):
-                with db() as con:con.execute('DELETE FROM lines WHERE id=?',(i,))
-                custom.pop(i,None)
-            elif 'gate' in data:
-                pts=list(map(float,data['gate']))
-                if len(pts)!=4 or not all(0<=v<=1 for v in pts) or math.dist(pts[:2],pts[2:])<.1:raise ValueError
-                with db() as con:con.execute('REPLACE INTO lines VALUES (?,?)',(i,json.dumps(pts)))
-                custom[i]=pts
-            if i!=selected:
-                with LOCK:images.clear()
-            selected=i
-            if data.get('paused'):images.clear()
-            if 'paused' in data:paused=bool(data['paused'])
-            rotating=slots>1 and bool(data.get('rotate',rotating))
-            heartbeat=time.monotonic()
-            self.send({'ok':True})
-        except (ValueError,KeyError,TypeError):self.send(code=400)
+        self.send(code=405)
+    def serve_public(self,path):
+        if path.startswith('/live/'):
+            return relay.serve(path,self.send)
+        if self.static(path):
+            name=path.lstrip('/') or 'index.html'
+            return self.send((WEB/name).read_bytes(),mimetypes.guess_type(name)[0] or 'application/octet-stream')
+        self.send(code=404)
     def do_GET(self):
         global heartbeat
         path=urlsplit(self.path).path
@@ -711,20 +661,7 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 now=time.time()
                 rows=live.clean(state,now)
-                scope='paused' if not active() else 'all' if rotating or fleet_mode else 'focus'
-                n=len(direct_ids) if scope=='all' else int(scope=='focus')
-                if scope!='all':rows={i:v for i,v in rows.items() if scope=='focus' and i==selected}
-                for i in direct_ids if scope=='all' else ([selected] if n else []):
-                    rows.setdefault(i,dict(status='queued',mode='parallel'))
-                report=live.coverage(rows,len(direct_ids),min(n,slots+sum(v.get('mode')=='fleet' for v in rows.values())),scope,n)
-                report.update(detector=self.server.detector,continuous=continuous,tasks=len(pool.jobs) if pool else 0,limit=slots,rotation=pool.rotation.report() if pool else None)
-                out=json.dumps(dict(selected=selected,rotate=rotating,paused=paused,states=rows,lines=custom,
-                    auto={k:[v["support"],v.get("repeat",0)] for k,v in automatic.items()},
-                    coverage=report,verifier=verifier is not None,relearn=True,version=2,directory=len(CAM))).encode()
-            return self.send(out)
-        if path==f'/frame/{selected}':
-            img=images.get(selected) if active() and live.fresh(state.get(selected,{}),time.time()) else None
-            return self.send(img or b'','image/jpeg',200 if img else 404)
+            return self.send(public_status(rows,now))
         if path=='/daily':
             query=parse_qs(urlsplit(self.path).query)
             day=query.get('day',[None])[0]
@@ -733,18 +670,7 @@ class Handler(BaseHTTPRequestHandler):
                 out=daily.report(con,day,CAM,ROAD_LINKS,
                     today=None if day and query.get('days')==['0'] else today)
             return self.send(dict(out,today=today))
-        if path=='/counts.csv':
-            buffer=io.StringIO()
-            writer=csv.writer(buffer)
-            with db() as con:
-                cursor=con.execute('SELECT * FROM counts ORDER BY rowid')
-                writer.writerow([a[0] for a in cursor.description]+['camera_name'])
-                for r in cursor:writer.writerow([*r,CAM[r[1]]['cctv_name']])
-            return self.send(buffer.getvalue().encode(),'text/csv')
-        name=path.lstrip('/') or 'index.html'
-        if '/' not in name and (WEB/name).is_file():
-            return self.send((WEB/name).read_bytes(),mimetypes.guess_type(name)[0] or 'application/octet-stream')
-        self.send(code=404)
+        return self.serve_public(path)
 
 def stopped(*_):raise KeyboardInterrupt
 
@@ -755,15 +681,15 @@ def saver():
         except Exception as ex:print('Could not save readings:',ex,flush=True)
 
 def main():
-    global rotating,selected,continuous,slots,pool,fleet_mode,history,BACKGROUND_RATE,HW_DECODE
+    global rotating,continuous,slots,pool,fleet_mode,history,BACKGROUND_RATE,HW_DECODE
     ap=argparse.ArgumentParser()
     ap.add_argument('--database',type=Path,default=history,help='SQLite history and calibration file (default: counts.sqlite in this folder)')
     ap.add_argument('--detector',choices=DETECTORS,default='fast',help='Image size for vehicle detection')
     ap.add_argument('--open',action='store_true')
-    ap.add_argument('--workers',type=int,help='Background decoder slots. Default uses CPU and memory capacity. Zero selects preview only.')
+    ap.add_argument('--workers',type=int,help='Background decoder slots. Default uses CPU and memory capacity. Zero runs the live player without counting.')
     ap.add_argument('--while-open',action='store_true',help='Pause after 25 seconds without a connected dashboard')
     ap.add_argument('--fleet-dir',type=Path,help='Optional shared folder for multi-machine counts')
-    ap.add_argument('--camera',type=int,default=68,help='Initial camera index')
+    ap.add_argument('--camera',type=int,help='Initial camera for --open only')
     ap.add_argument('--dense',action='store_true',help='Analyse background feeds at 12 frames per second for more motorcycles, with fewer slots')
     ap.add_argument('--hw-decode',action='store_true',help='Decode video on the GPU when OpenCV supports it, otherwise fall back to the CPU')
     ap.add_argument('--small-streams',action='store_true',help='Pick the smallest listed stream that still fills the detector input')
@@ -774,34 +700,32 @@ def main():
         BACKGROUND_RATE=DENSE_RATE
         live.BACKGROUND_STRIDE=DENSE_STRIDE
         live.SLOT_CPU*=DENSE_CPU
-    if not 0<=opts.camera<len(CAM) or CAM[opts.camera].get('external'):ap.error('Select a direct camera')
+    if opts.camera is not None and not 0<=opts.camera<len(CAM):ap.error('Invalid camera index')
     history=opts.database
-    selected=opts.camera
-    if opts.workers is not None and not 0<=opts.workers<len(direct_ids):ap.error('Invalid background slot count')
+    if opts.workers is not None and not 0<=opts.workers<=len(direct_ids):ap.error('Invalid background slot count')
     slots=live.capacity(len(direct_ids),opts.workers)
     fleet_mode=bool(opts.fleet_dir)
-    if fleet_mode:slots=1
-    rotating=slots>1
+    if fleet_mode:slots=0
+    rotating=slots>0
     continuous=not opts.while_open
     cv2.setNumThreads(1)
-    model=Detector(threads=1 if rotating else 2,profile=opts.detector)
+    model=Detector(threads=1,profile=opts.detector) if rotating else None
     init()
     server=ThreadingHTTPServer(('127.0.0.1',PORT),Handler)
-    server.detector=model.profile
     if opts.fleet_dir:
         from fleet import receive
         threading.Thread(target=receive,args=(opts.fleet_dir,globals()),daemon=True).start()
     print('Bandung Traffic',LOCAL,flush=True)
-    print('Monitoring continues until paused or stopped.' if continuous else 'Monitoring only with an open dashboard.',flush=True)
-    threading.Thread(target=worker,args=('focus',model),daemon=True).start()
+    if not rotating and not fleet_mode:print('Live playback only. Counting is disabled.',flush=True)
+    elif rotating:print('Monitoring continues until stopped.' if continuous else 'Monitoring only with an open dashboard.',flush=True)
     if rotating:
-        pool=live.CameraPool(globals(),slots-1)
+        pool=live.CameraPool(globals(),slots)
         pool.model=model
         threading.Thread(target=pool.start,name='camera-pool',daemon=True).start()
-        print('Full directory mode',len(direct_ids),'eligible cameras,',slots,'parallel slots',flush=True)
+        print('Full directory mode',len(direct_ids),'eligible cameras,',slots,'rotation slot(s)',flush=True)
     threading.Thread(target=saver,name='saver',daemon=True).start()
     signal.signal(signal.SIGTERM,stopped)
-    if opts.open:webbrowser.open(LOCAL)
+    if opts.open:webbrowser.open(LOCAL+'/' + (f'?camera={opts.camera}' if opts.camera is not None else ''))
     try:server.serve_forever()
     except KeyboardInterrupt:
         if pool:pool.stop.set()

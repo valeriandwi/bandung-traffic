@@ -1,8 +1,8 @@
 # Bandung Traffic Atlas on a small Linux VPS
 
-The service runs `traffic.py --workers 1 --detector fast`. One slot follows the selected camera and another rotates through the other direct feeds. This samples the directory, with gaps between visits. On 2 GB RAM and 2 vCPUs, check CPU, memory, network transfer, and source delays before leaving it running. Set `WORKERS=0` for the selected camera only. See [docs/DETAILS.md](docs/DETAILS.md) for the congestion and volume indicators.
+The service runs `traffic.py --workers 1 --detector fast`. One worker rotates through all direct feeds. Selecting a camera streams video to that visitor without reserving a worker. Set `WORKERS=0` for live viewing with detection disabled. On 2 GB RAM and 2 vCPUs, check CPU, memory, network transfer and source delays. See [the indicator guide](docs/DETAILS.md).
 
-The systemd unit keeps its existing name and database location, `/var/lib/bandung-vps/vps.sqlite`, to retain saved counts and counting lines on upgrades. Stop the previous service and back up the database before replacing program files. The new monitor uses its own rotation order. Earlier completed measurements remain in the history export. Old sampler scheduling options are unused. History grows with each completed segment, so monitor free disk space.
+The systemd unit keeps its existing name and database location, `/var/lib/bandung-vps/vps.sqlite`, to retain saved counts and counting lines on upgrades. Stop the previous service and back up the database before replacing program files. The new monitor uses its own rotation order. Earlier completed measurements remain in SQLite. Old sampler scheduling options are unused. History grows with each completed segment, so monitor free disk space.
 
 The default fast detector automatically uses the trained rotation model at 5 fps on background cameras with a counting line. Keep `rotation-model.json` and `rotation_model.py` in the application directory with the updated `traffic.py` and `live.py`. The model adds no Python packages to the service. Training and test clips stay off the server. Restart the service after updating these files so it loads the new weights. See [the rotation test](ACCURACY.md#rotation-at-5-fps) for measured resource use and limitations.
 
@@ -44,7 +44,21 @@ Open [the dashboard](http://127.0.0.1:8765/). If a local monitor already occupie
 ## Check the service on the server
 
 ```sh
-curl -fsS http://127.0.0.1:8765/status | python3 -c 'import json,sys; print(json.load(sys.stdin)["coverage"])'
+curl -fsS http://127.0.0.1:8765/status | python3 -c 'import json,sys; print(sum(bool(r.get("counts")) for r in json.load(sys.stdin)["states"].values()), "cameras with readings")'
 sudo journalctl -u bandung-vps -n 25 --no-pager
 sudo systemctl show bandung-vps -p MemoryCurrent -p NRestarts
 ```
+
+## Public dashboard with an HTTPS reverse proxy
+
+Keep Python bound to loopback. Forward the entire site, including `/live/`, `/daily` and `/status`, to the same service. For example, replace the domain below with your hostname and set `ATLAS_ORIGINS=https://traffic.example.com` in `/etc/bandung-vps.conf`. Restart the service after changing the environment. A Caddy site can use this configuration.
+
+```caddyfile
+traffic.example.com {
+    reverse_proxy 127.0.0.1:8765 {
+        header_up Host 127.0.0.1:8765
+    }
+}
+```
+
+The public page has no login. The service only serves listed assets and read-only data. Video uses the provider's live segments. Each active viewer uses outbound bandwidth. The relay limits concurrent upstream fetches to four and caches up to 32 MiB of recent chunks. Test viewer load before sharing widely and set appropriate connection and bandwidth limits at the proxy.

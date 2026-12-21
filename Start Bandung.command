@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")"
 export PATH="/usr/local/bin:/opt/homebrew/bin:$PATH"
-if curl -fsS --max-time 2 http://127.0.0.1:8765/status 2>/dev/null | grep -q '"selected"'; then
+if curl -fsS --max-time 2 http://127.0.0.1:8765/status 2>/dev/null | grep '"states"' >/dev/null; then
   open http://127.0.0.1:8765/
   exit 0
 fi

@@ -6,9 +6,10 @@ Bandung Traffic Atlas watches the public traffic CCTV cameras of Bandung Raya, I
 
 ## What it does
 
-- **Covers the whole directory in turns.** 523 cameras are listed, and the 506 with a direct HLS stream are screened in a fixed ring. Each turn analyses at least 12 seconds of video, so every reachable camera gets a fresh reading once per pass. The camera you select is watched continuously.
+- **Covers the whole directory in turns.** 523 cameras are listed, and the 506 with a direct HLS stream are screened in a fixed ring. Each turn analyses at least 12 seconds of video, so every reachable camera gets a fresh reading once per pass.
+- **Shows live video on demand.** Select a linked street, camera marker or search result to open a muted player. Each viewer chooses independently. Only the scheduled rotation runs detection. The last reading and live video can represent different moments.
 - **Counts vehicles by class.** A YOLO11n detector finds two-wheelers, cars, trucks and buses. A tracker counts each vehicle once when its path crosses the camera's counting line, in either direction.
-- **Learns a counting line per camera.** For most views the line is fitted automatically from tracked motion and saved, so it survives restarts. You can also draw one by hand.
+- **Learns a counting line per camera.** For most views the line is fitted automatically from tracked motion and saved, so it survives restarts.
 - **Estimates congestion.** It reads moving, slow, heavy or stopped from how far tracked vehicles move relative to their size near the line. This is not a measured speed.
 - **Builds a daily report.** It estimates the day's vehicle crossings and ranks roads from the worst traffic to the best.
 - **Draws it on a map.** Camera dots, coloured road links, a connected road network between cameras, and simulated vehicles moving at the measured flow and speed.
@@ -40,18 +41,18 @@ The dashboard opens at http://127.0.0.1:8765/. On macOS you can also double-clic
 | Flag | What it does |
 | --- | --- |
 | `--detector fast` / `original` | 512 × 384 detector (default, about twice as fast) or the original 640 × 640 |
-| `--workers N` | Background camera slots. Default is planned from free CPU and memory. `0` watches only the selected camera |
-| `--dense` | Analyse background cameras at 12 frames a second, as the selected one is. Catches more motorcycles, costs about 3 times the CPU per slot |
+| `--workers N` | Total rotation slots. By default the service chooses from available CPU and memory. Use `0` for playback only |
+| `--dense` | Analyse cameras at 12 frames per second for improved motorcycle detection at a higher CPU cost |
 | `--small-streams` | Pick the smallest listed stream that still fills the detector input. Saves decoding work |
 | `--hw-decode` | Decode on the GPU when OpenCV supports it, otherwise fall back to the CPU |
 | `--while-open` | Pause about 25 seconds after the last dashboard stops checking in |
-| `--camera N` | Camera index to select at start |
+| `--camera N` | Open camera N in the browser with `--open`. Leaves the rotation unchanged |
 | `--database PATH` | SQLite file for history and counting lines |
 | `--fleet-dir PATH` | Shared folder for counting across several machines, see `fleet.py` |
 
 ### On a VPS with pm2
 
-For a 2 vCPU, 2 GB server, start with one background worker, the fast detector and small streams. The 5 fps background worker automatically loads `rotation-model.json`. The selected camera, dense mode, line calibration and Antapani's dedicated counter keep their existing settings.
+For a 2 vCPU, 2 GB server, start with one background worker, the fast detector and small streams. The 5 fps background worker automatically loads `rotation-model.json`.
 
 ```sh
 sudo apt-get install -y python3-venv libgomp1
@@ -63,17 +64,17 @@ pm2 save
 
 To update, run `git pull && pm2 restart atlas`.
 
-If you serve a copy of `site/dist` from another address and want it to talk to a local service, list that address in `ATLAS_ORIGINS`, for example `ATLAS_ORIGINS='https://example.org' .venv/bin/python traffic.py`. A systemd setup is in [VPS.md](VPS.md), and multi-machine Docker monitoring is in [SERVER.md](SERVER.md).
+Serve the dashboard, live feeds and reports from the same origin. A static upload cannot serve live video or measurements. See [VPS setup and HTTPS proxy](VPS.md) or [multi-machine monitoring](SERVER.md).
 
-The service listens on 127.0.0.1 only and the dashboard has no login. View it through an SSH tunnel (`ssh -N -L 8765:127.0.0.1:8765 USER@HOST`). Don't open port 8765 to the internet. If you put a reverse proxy in front to share the map, check for yourself what viewers can reach.
+The dashboard is read-only. It offers live playback, current readings and the daily report. The service listens on 127.0.0.1. Keep port 8765 private.
 
 ## Sample clips
 
-The repo doesn't include camera footage. Four tests, the benchmarks and the dashboard's saved Antapani replay need two short clips from the Fly Over Antapani 01 camera (camera 68). Without them those tests are skipped and the replay is hidden.
+The optional clips below are for offline tests and benchmarks only. The dashboard does not serve them. Tests that require a missing clip are skipped.
 
 | File | What it is |
 | --- | --- |
-| `site/dist/antapani.mp4` | 60 s at 12 fps, used to train and tune the Antapani two-wheeler classifier and as the dashboard replay |
+| `site/dist/antapani.mp4` | 60 s at 12 fps, used to train and tune the Antapani two-wheeler classifier |
 | `antapani-test.mp4` | 40 s at 12 fps, the held-out test clip whose crossings are listed in `crossings.csv` |
 
 To use your own, record from a camera you're allowed to use, convert to 12 fps (for example `ffmpeg -i in.ts -r 12 -an antapani-test.mp4`) and put the files at those paths. `crossings.csv` only matches the original clips, so with other footage the benchmark numbers won't be comparable. Both paths are in `.gitignore`. `slot_bench.py --video` takes any local clip.
@@ -104,6 +105,7 @@ camera directory ──> live.py ring scheduler ──> traffic.py segments() �
 | File | Role |
 | --- | --- |
 | `traffic.py` | The service: reads HLS segments, runs detection and tracking, counts crossings, serves the dashboard and JSON |
+| `playback.py`, `site/dist/player.js` | Relay listed live HLS segments and play the selected camera independently of the detector |
 | `live.py` | Plans slots from CPU and memory, and rotates background cameras in a fixed ring with back-off for offline feeds |
 | `calibrate.py` | Fits a counting line across the main flow of tracked motion |
 | `congestion.py` | Estimates moving, slow, heavy or stopped near the line, leaving parked vehicles out |
@@ -138,7 +140,7 @@ The full reference for every screen, setting and measurement is in [docs/DETAILS
 
 This project is licensed under the [GNU Affero General Public License v3.0](LICENSE). The bundled detector is [Ultralytics YOLO11n](https://github.com/ultralytics/ultralytics), exported to ONNX, which Ultralytics publishes under AGPL-3.0. That is why the project as a whole is AGPL-3.0: if you run a modified version as a network service, you must offer its source to the people who use it.
 
-Third-party browser libraries keep their own licenses, included in `site/dist/`: MapLibre GL JS (BSD-3-Clause), Leaflet (BSD-2-Clause), Leaflet.markercluster (MIT) and the Manrope font (SIL Open Font License 1.1).
+Third-party browser libraries keep their own licenses, included in `site/dist/`: MapLibre GL JS (BSD-3-Clause), Leaflet (BSD-2-Clause), Leaflet.markercluster (MIT), hls.js 1.6.13 (Apache-2.0) and the Manrope font (SIL Open Font License 1.1).
 
 ## Contributing
 

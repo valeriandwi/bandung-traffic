@@ -173,7 +173,7 @@ class Hub:
         self.groups=range(math.ceil(len(DIRECT)/width))
         self.lock=threading.Lock()
     def status(self):
-        out=dict(version=2,server=True,selected=68,rotate=False,directory=len(t.CAM),eligible=len(DIRECT),
+        out=dict(version=2,directory=len(t.CAM),eligible=len(DIRECT),
             states={},lines={},auto={str(i):[v['support'],v.get('repeat',0)] for i,v in t.automatic.items()},
             workers=0,expected=len(self.groups),verifier=True,relearn=True)
         for n in self.groups:
@@ -230,15 +230,6 @@ class Handler(t.Handler):
         return self.headers.get('Host') in self.server.hosts and self.headers.get('Origin','') in self.server.origins
     def host_allowed(self):
         return self.headers.get('Host') in self.server.hosts
-    def do_POST(self):
-        if not self.allowed() or self.path!='/control' or self.headers.get('Content-Type')!='application/json':return self.send(code=403)
-        try:
-            length=int(self.headers.get('Content-Length','0'))
-            if not 0<length<=1024:raise ValueError
-            data=json.loads(self.rfile.read(length))
-            self.server.hub.control(data)
-            self.send(dict(ok=True))
-        except (TypeError,ValueError,KeyError,AttributeError):self.send(code=400)
     def do_GET(self):
         path=urlsplit(self.path).path
         # Browsers send Origin with font requests, so page files only need an allowed Host.
@@ -248,20 +239,12 @@ class Handler(t.Handler):
             v=hub.status()
             if path=='/health':
                 ok=v['expected']==v['workers']
-                return self.send({k:v[k] for k in ['eligible','workers','expected','receiving','counting','gaps']},code=200 if ok else 503)
-            return self.send(v)
-        if path=='/counts.csv':return self.send(hub.history(),'text/csv')
-        if path.startswith('/frame/'):
-            try:img=hub.preview(int(path[7:]))
-            except ValueError:return self.send(code=400)
-            return self.send(img or b'','image/jpeg',200 if img else 404)
+                return self.send(code=200 if ok else 503)
+            return self.send(t.public_status(v['states'],time.time()))
         if path in ('/','/index.html'):
             html=(t.WEB/'index.html').read_text().replace('<html lang=', '<html data-server lang=')
-            html=html.replace('Connect Python','Connect server').replace('Without Python, the map uses the 18 Dec 2026 directory and the reviewed Antapani recording.','The server continues processing with this tab closed.')
             return self.send(html.encode(),'text/html; charset=utf-8')
-        if path.startswith('/') and '/' not in path[1:] and (t.WEB/path[1:]).is_file():
-            return self.send((t.WEB/path[1:]).read_bytes(),t.mimetypes.guess_type(path)[0] or 'application/octet-stream')
-        return self.send(code=404)
+        return self.serve_public(path)
 
 def serve(args):
     hub=Hub(args.shared,args.width)

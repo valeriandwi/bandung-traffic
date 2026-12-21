@@ -4,7 +4,7 @@ The server edition runs without an open browser. No Mac process is required once
 
 ## What runs
 
-- The hub serves the map, controls and CSV. Each worker runs one concurrent stream loop per assigned direct camera with a shared ONNX inference session per process. Opening a feed requests a preview from that worker. It does not start a second copy of the detector.
+- The hub serves a read-only map with live camera playback. Each worker runs one concurrent stream loop per assigned direct camera with a shared ONNX inference session per process. Opening video does not change those assignments.
 - All 506 direct entries are assigned exactly once. The 17 external players stay in the directory only. A camera still needs a reachable source and usable footage. Confirm that the providers permit sustained use and that bandwidth is sufficient before enabling every group.
 - The default width of eight is a partition size. It is not a measured capacity per machine or GPU. A 326-feed load at five analyzed frames per second requires about 1,630 inference frames per second plus decoding, processing and download overhead. The 506-feed upper bound is about 2,530 per second. Antapani uses one additional frame per second. Benchmark the actual hosts. Avoid projecting performance from the Mac.
 - The survey checked availability at one time. The service retries failed streams with increasing delays up to about five minutes. It reads the latest completed segment and can miss footage if processing falls behind. It clears tracks on sequence gaps. 24/7 operation does not guarantee complete or gap-free counts.
@@ -22,7 +22,7 @@ docker compose -f pilot.json ps
 curl -s http://127.0.0.1:8787/health
 ```
 
-The pilot starts only Cicadas–Cikutra 02 and Cicadas–Gateway 01. The health endpoint intentionally reports incomplete coverage with HTTP 503 until every planned group is reporting. For the pilot look for one worker and up to two receiving feeds. The dashboard binds to the server's loopback interface. To view it from another device, forward the port through an authenticated SSH session on that device.
+The pilot starts only Cicadas–Cikutra 02 and Cicadas–Gateway 01. The health endpoint intentionally reports incomplete coverage with HTTP 503 until every planned group is reporting. For the pilot check the worker logs and the two cameras on the map. The dashboard binds to the server's loopback interface. To view it from another device, forward the port through an authenticated SSH session on that device.
 
 ```sh
 ssh -N -L 8787:127.0.0.1:8787 user@your-server
@@ -50,10 +50,10 @@ For NVIDIA hosts with compatible drivers and container runtime, add `--gpus 2` t
 ### Operations
 
 - Compose uses `restart: unless-stopped`. For deployments beyond one machine, arrange mount readiness before Docker starts workers. Keep the group assignment stable across restarts. Migrating groups requires moving their local database files with the services stopped.
-- Inspect `/health` for expected and connected groups, feeds receiving frames, feeds with counts and detected sequence gaps. A healthy worker count does not mean every source is online. Monitor missing workers, falling video seconds per wall-clock minute, disk usage, long stalls and gaps. A source can reset sequence numbers without exposing the full extent of a gap.
+- Check the HTTP status of `/health`. It returns 200 when all groups report and 503 otherwise. Use the private worker logs for details. A healthy worker count does not mean every source is online. Monitor missing workers, falling video seconds per wall-clock minute, disk usage, long stalls and gaps. A source can reset sequence numbers without exposing the full extent of a gap.
 - The map uses up to 45 seconds of video per worker feed. Measurements expire 45 seconds after their estimated video time.
-- History CSV includes hourly counts by line for today and yesterday in WIB. Worker databases retain about three days of segment aggregates and deduplication keys. Export history routinely for longer retention. Skipped-sequence totals are lower bounds. A missing row means no available measurement. SQLite deduplication uses the segment bytes and camera index.
-- Existing manual and learned lines from this installation are included in server-lines.json. These initialize fresh workers. Later edits persist locally and take priority. A recalibration pauses counting until enough motion exists. Use a single active preview per hub. A requested preview is stored temporarily in the private exchange folder and normally removed within seconds of viewing stopping. There is no full-video archive. Clean leftover preview files after an abrupt shutdown.
+- Worker databases retain about three days of segment aggregates and deduplication keys. Skipped-sequence totals are lower bounds. SQLite deduplication uses the segment bytes and camera index.
+- Existing manual and learned lines in `server-lines.json` initialize fresh workers. Playback relays video without detector overlays. Keep the exchange folder private.
 - Check logs with `docker compose -f production.json logs --tail 100`. Stop the stack with `docker compose -f production.json down`. Keep server data directories outside any public static hosting root.
 
 ### Verification
