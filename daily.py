@@ -15,8 +15,8 @@ cameras is counted at each of them. A road's figure is the average per camera on
 Roads are ranked by congestion readings, scored moving 0, slow 1, heavy 2 and stopped 3, then by
 vehicles per day. Roads without a congestion reading follow, ordered by vehicles per day.
 """
-import json, re, statistics
-from collections import defaultdict
+import re, statistics
+from collections import Counter, defaultdict
 
 MIN_SECONDS = 12
 SCORE = {'moving': 0, 'slow': 1, 'heavy': 2, 'stopped': 3}
@@ -31,15 +31,89 @@ def road_name(index, cam, links):
     if ' - ' in title: title = title.split(' - ', 1)[1]
     return title.title() or f'Camera {index}'
 
+def init(con):
+    """Index the local date as stored, without converting a WIB timestamp to UTC."""
+    con.execute("CREATE INDEX IF NOT EXISTS counts_day ON counts(substr(processed_wib,1,10))")
+    con.execute("CREATE INDEX IF NOT EXISTS roads_day ON roads(substr(processed_wib,1,10))")
+
+
+# Jump to the next distinct date in each index instead of walking every saved
+# segment. This part is only needed when populating the date picker.
+def _dates(table):
+    return f"""
+    {table}_days(day) AS (
+        SELECT min(substr(processed_wib,1,10)) FROM {table}
+        UNION ALL
+        SELECT (SELECT min(substr(processed_wib,1,10)) FROM {table}
+                WHERE substr(processed_wib,1,10) > d.day)
+        FROM {table}_days AS d WHERE d.day IS NOT NULL
+    )"""
+
+
+_DATES = f"""WITH RECURSIVE {_dates('counts')}, {_dates('roads')},
+    available(day) AS (
+        SELECT day FROM counts_days WHERE day IS NOT NULL
+        UNION SELECT day FROM roads_days WHERE day IS NOT NULL
+    )"""
+
+
 def days(con):
     """Days with saved counts or congestion readings, newest first."""
-    rows = con.execute("SELECT DISTINCT substr(processed_wib,1,10) FROM counts UNION SELECT DISTINCT substr(processed_wib,1,10) FROM roads").fetchall()
-    return sorted((r[0] for r in rows if r[0]), reverse=True)
+    return [r[0] for r in con.execute(_DATES + ' SELECT day FROM available ORDER BY day DESC')]
 
-def load(con, day):
-    counts = con.execute('SELECT processed_wib,camera,seconds,a2w,acar,atruck,abus,b2w,bcar,btruck,bbus FROM counts WHERE processed_wib LIKE ?', (day + '%',)).fetchall()
-    roads = con.execute('SELECT processed_wib,camera,level FROM roads WHERE processed_wib LIKE ?', (day + '%',)).fetchall()
-    return counts, roads
+
+# One statement for a selected date. Keep the two aggregates independent so
+# multiple congestion readings cannot multiply the vehicle counts.
+_AGGREGATES = """
+    SELECT 'counts', substr(processed_wib,12,2), camera, sum(seconds),
+           sum(coalesce(a2w,0)+coalesce(b2w,0)), sum(coalesce(acar,0)+coalesce(bcar,0)),
+           sum(coalesce(atruck,0)+coalesce(btruck,0)), sum(coalesce(abus,0)+coalesce(bbus,0))
+    FROM counts WHERE substr(processed_wib,1,10) = {selected} AND seconds > 0
+    GROUP BY camera, substr(processed_wib,12,2)
+    UNION ALL
+    SELECT 'roads', level, camera, count(*), NULL, NULL, NULL, NULL
+    FROM roads WHERE substr(processed_wib,1,10) = {selected}
+    GROUP BY camera, level
+"""
+
+_SUMMARY = _AGGREGATES.format(selected=':day')
+
+# The initial response includes the date options and falls back to the newest
+# saved day if the previous selection has disappeared.
+_WITH_DATES = _DATES + """,
+    chosen(day) AS (
+        SELECT coalesce((SELECT day FROM available WHERE day=:day),
+                        (SELECT max(day) FROM available), :today)
+    )
+    SELECT 'day', day, NULL, NULL, NULL, NULL, NULL, NULL FROM available
+    UNION ALL
+    SELECT 'selected', day, NULL, NULL, NULL, NULL, NULL, NULL FROM chosen
+    UNION ALL
+""" + _AGGREGATES.format(selected='(SELECT day FROM chosen)')
+
+
+def report(con, day, cams, links, *, today=None):
+    """Read one snapshot. Supply today on first load to also populate the picker."""
+    query = _WITH_DATES if today is not None else _SUMMARY
+    available = []
+    seconds, tally, readings = {}, {}, defaultdict(Counter)
+    for kind, value, camera, amount, *counts in con.execute(query, {'day':day, 'today':today}):
+        if kind == 'day':
+            available.append(value)
+        elif kind == 'selected':
+            day = value
+        elif 0 <= camera < len(cams):
+            if kind == 'counts':
+                key = camera, int(value)
+                seconds[key] = amount
+                tally[key] = counts
+            elif value in SCORE:
+                readings[camera][value] = amount
+    out = _estimate(seconds, tally, readings, cams, links)
+    if today is not None:
+        out['days'] = sorted(available, reverse=True)
+    return dict(day=day, **out)
+
 
 def estimate(counts, roads, cams, links):
     """Build the day's report from count rows (stamp, camera, seconds, 8 class counts) and road rows (stamp, camera, level)."""
@@ -50,6 +124,13 @@ def estimate(counts, roads, cams, links):
         hour = int(stamp[11:13])
         seconds[camera, hour] += secs
         for k in range(4): tally[camera, hour][k] += (values[k] or 0) + (values[k + 4] or 0)
+    readings = defaultdict(Counter)
+    for _, camera, level in roads:
+        if level in SCORE and 0 <= camera < len(cams): readings[camera][level] += 1
+    return _estimate(seconds, tally, readings, cams, links)
+
+
+def _estimate(seconds, tally, readings, cams, links):
     rate = {key: [v / seconds[key] for v in tally[key]] for key in seconds if seconds[key] >= MIN_SECONDS}
     screened = sorted({hour for _, hour in rate})
     hours = defaultdict(dict)
@@ -67,26 +148,24 @@ def estimate(counts, roads, cams, links):
             for k in range(4): daily[k] += r[k] * 3600
         per_camera[camera] = daily
 
-    readings = defaultdict(list)
-    for _, camera, level in roads:
-        if level in SCORE and 0 <= camera < len(cams): readings[camera].append(level)
-    grouped = defaultdict(lambda: dict(cameras=[], volumes=[], levels=[]))
+    grouped = defaultdict(lambda: dict(cameras=[], volumes=[], levels=Counter()))
     for camera in set(per_camera) | set(readings):
         road = grouped[road_name(camera, cams[camera], links)]
         road['cameras'].append(camera)
         if camera in per_camera: road['volumes'].append(per_camera[camera])
-        road['levels'] += readings.get(camera, [])
+        road['levels'].update(readings.get(camera, {}))
     ranking = []
     for name, road in grouped.items():
         levels = road['levels']
+        n = sum(levels.values())
         volume = [sum(v[k] for v in road['volumes']) / len(road['volumes']) for k in range(4)] if road['volumes'] else None
         ranking.append(dict(
             road=name,
             cameras=sorted(road['cameras']),
             vehicles=round(sum(volume)) if volume else None,
-            score=round(sum(SCORE[l] for l in levels) / len(levels), 2) if levels else None,
-            readings=len(levels),
-            share={l: round(levels.count(l) / len(levels) * 100) for l in LEVELS} if levels else None,
+            score=round(sum(SCORE[l]*count for l,count in levels.items()) / n, 2) if levels else None,
+            readings=n,
+            share={l: round(levels[l] / n * 100) for l in LEVELS} if levels else None,
         ))
     ranking.sort(key=lambda r: (r['score'] is None, -(r['score'] or 0), -(r['vehicles'] or 0), r['road']))
     for place, road in enumerate(ranking, 1):
@@ -99,10 +178,6 @@ def estimate(counts, roads, cams, links):
         cameras=len(per_camera),
         hours=screened,
         gaps=[h for h in range(24) if h not in screened],
-        congestionReadings=sum(len(v) for v in readings.values()),
+        congestionReadings=sum(sum(v.values()) for v in readings.values()),
         roads=ranking,
     )
-
-def report(con, day, cams, links):
-    counts, roads = load(con, day)
-    return dict(day=day, **estimate(counts, roads, cams, links))

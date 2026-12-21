@@ -6,7 +6,10 @@ const COLOR={moving:'#37de89',slow:'#ffb32c',heavy:'#ff4d48',stopped:'#bb1744'};
 const NAME={moving:'Moving',slow:'Slow',heavy:'Heavy',stopped:'Stopped'};
 const TYPES={twoWheelers:'Two-wheelers',cars:'Cars',trucks:'Trucks',buses:'Buses'};
 const fmt=n=>n==null?'—':n.toLocaleString('en-US');
-let report=null,order='worst';
+let report=null,order='worst',selection=0,calendarDay='',refreshAfter=0;
+const saved=new Map(),pending=new Map();
+const dateLabel=new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Jakarta'});
+const wibDay=()=>new Date(Date.now()+7*3600000).toISOString().slice(0,10);
 const hours=list=>{
  if(!list.length)return 'no hours';
  const spans=[];let start=list[0],prev=list[0];
@@ -22,7 +25,7 @@ function show(){
  box.querySelector('#dailyTypes').innerHTML=Object.entries(report.byType).map(([k,v])=>`<span>${TYPES[k]}<b>${fmt(v)}</b></span>`).join('');
  const rated=report.roads.filter(r=>r.score!=null),rest=report.roads.filter(r=>r.score==null);
  const roads=order==='worst'?report.roads:[...rated].reverse().concat(rest);
- const list=box.querySelector('#dailyRoads');list.replaceChildren();
+ const list=document.createDocumentFragment();
  for(const r of roads){
   const li=document.createElement('li');
   const bar=r.share?`<span class="bar">${Object.keys(COLOR).map(l=>`<i style="width:${r.share[l]}%;background:${COLOR[l]}"></i>`).join('')}</span>`:'';
@@ -30,17 +33,51 @@ function show(){
   li.querySelector('.name').textContent=r.road;
   list.append(li);
  }
+ box.querySelector('#dailyRoads').replaceChildren(list);
 }
-async function load(day){
+function request(day,withDays){
+ const path='/daily'+(day?'?day='+encodeURIComponent(day)+(withDays?'':'&days=0'):'');
+ if(!pending.has(path)){
+  const result=call(path).then(r=>r.json()).then(data=>{
+   // Today's totals keep changing. Only reuse completed days, within this tab.
+   if(data.day<(data.today||wibDay())){
+    saved.set(data.day,data);
+    if(saved.size>12)saved.delete(saved.keys().next().value);
+   }
+   return data;
+  }).finally(()=>pending.delete(path));
+  pending.set(path,result);
+ }
+ return pending.get(path);
+}
+async function load(day,opening=false){
+ const id=++selection,today=wibDay();
+ const withDays=!pick.options.length||calendarDay!==today||(opening&&Date.now()>=refreshAfter);
+ if(withDays&&day===calendarDay&&today!==calendarDay)day='';
+ const cached=!withDays&&saved.get(day);
+ if(cached){box.removeAttribute('aria-busy');report=cached;show();return}
+ box.setAttribute('aria-busy','true');
  try{
-  const r=await call('/daily'+(day?`?day=${encodeURIComponent(day)}`:''));
-  report=await r.json();
-  pick.replaceChildren(...(report.days.length?report.days:[report.day]).map(d=>new Option(new Date(d+'T00:00:00+07:00').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Jakarta'}),d)));
-  pick.value=report.day;
- }catch{report=null;pick.replaceChildren()}
+  const data=await request(day,withDays);
+  if(id!==selection)return;
+  if(withDays){
+   const days=data.days.length?data.days:[data.day];
+   pick.replaceChildren(...days.map(d=>new Option(dateLabel.format(new Date(d+'T00:00:00+07:00')),d)));
+   calendarDay=today;
+   // If today's first sample has not arrived yet, check again on a later open.
+   refreshAfter=days[0]===today&&data.days.length?Infinity:Date.now()+60000;
+  }
+  pick.value=data.day;
+  report=data;
+ }catch{
+  if(id!==selection)return;
+  report=null;
+ }finally{
+  if(id===selection)box.removeAttribute('aria-busy');
+ }
  show();
 }
-document.querySelector('#dailyOpen').onclick=()=>{box.showModal();load(pick.value||'')};
+document.querySelector('#dailyOpen').onclick=()=>{box.showModal();load(pick.value,true)};
 box.querySelector('#dailyClose').onclick=()=>box.close();
 pick.onchange=()=>load(pick.value);
 box.querySelectorAll('[data-order]').forEach(b=>b.onclick=()=>{order=b.dataset.order;box.querySelectorAll('[data-order]').forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',x===b)});show()});

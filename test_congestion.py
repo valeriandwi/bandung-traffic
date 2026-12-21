@@ -70,4 +70,66 @@ class Conditions(unittest.TestCase):
         r=self.drive([.3,.66],3,15)
         self.assertEqual(r['parked'],0)
         self.assertEqual(r['level'],'heavy')
+
+    def timeline(self,rate,level='moving',pause=None):
+        tracker=Counter([.04,.5,.96,.5])
+        motion=Movement()
+        frame=np.zeros((96,128,3),np.uint8)
+        positions=[.14,.29,.44,.59]
+        results=[]
+        for j in range(rate*16):
+            now=j/rate
+            frame.fill(j%2*64)
+            waiting=pause and pause[0]<=now<pause[1]
+            for i in range(4):
+                if waiting or level=='stopped' or (level=='heavy' and i<2):continue
+                positions[i]+=(.009 if level=='slow' else .021)/rate
+            tracker.step(now,[(x,.5,.035,.07,1,.95) for x in positions])
+            r=motion.step(now,tracker,frame)
+            if r:results.append((now,r['level']))
+        return results
+
+    def test_first_reading_on_clear_tracks(self):
+        for rate in (5,6,12):
+            for level in ('moving','slow','heavy','stopped'):
+                with self.subTest(rate=rate,level=level):
+                    results=self.timeline(rate,level)
+                    self.assertLessEqual(results[0][0],3)
+                    self.assertEqual({v for _,v in results},{level})
+
+    def test_queue_and_release(self):
+        for rate in (5,6,12):
+            results=self.timeline(rate,pause=(5,11))
+            self.assertTrue(any(5<t<=8 and v in ('heavy','stopped') for t,v in results))
+            self.assertTrue(any(8<=t<11 and v=='stopped' for t,v in results))
+            self.assertTrue(any(11<t<=14 and v=='moving' for t,v in results))
+            self.assertEqual(results[-1][1],'moving')
+
+    def test_one_second_pause_is_not_a_queue(self):
+        results=self.timeline(5,pause=(5,6))
+        self.assertEqual({v for _,v in results},{'moving'})
+
+    def test_sparse_traffic_keeps_longer_window(self):
+        m=Movement()
+        for i in range(51):
+            # One passing vehicle at a time. No three tracks share a short window.
+            m.recent.append((i/5,[(i//16,.85)]))
+        r=m.score()
+        self.assertEqual((r['level'],r['seconds']),('moving',10))
+        for i in range(51,65):m.recent.append((i/5,[]))
+        self.assertIsNone(m.score())
+
+    def test_gap_discards_previous_motion(self):
+        tracker=Counter([.1,.5,.9,.5])
+        motion=Movement()
+        frame=np.zeros((96,128,3),np.uint8)
+        for i in range(19):
+            frame.fill(i%2*64)
+            now=i/5 if i<18 else 6.
+            tracker.step(now,[(x,.5,.08,.1,1,.9) for x in (.3,.45,.66)])
+            result=motion.step(now,tracker,frame)
+            if i==17:self.assertEqual(result['level'],'stopped')
+        self.assertIsNone(result)
+        self.assertEqual(len(motion.recent),1)
+
 if __name__=='__main__':unittest.main()

@@ -1,13 +1,17 @@
 """Estimated congestion around a calibrated counting line. No physical speeds or IDs."""
 from collections import deque
 import math
-import numpy as np
 import cv2
 
 # A vehicle that stays still this many seconds while traffic moves past it is treated as parked
 # and left out of the reading. Shorter stops, such as a queue at a light, still count.
 PARKED_SECONDS=20
 STILL=.16
+SLOW=.45
+FAST_WINDOW=3.2
+FIRST_READING=2.4
+SCORE_INTERVAL=.4
+HISTORY=18
 
 class Movement:
     def __init__(self):
@@ -17,7 +21,8 @@ class Movement:
         self.last_change=None
         self.last_score=-1
         self.estimate=None
-        # Seconds each track has been standing still, by track id.
+        self.reset_at=-1
+        # Start of each stationary stretch, indexed by the local track number.
         self.still={}
 
     def step(self,now,counter,frame):
@@ -25,10 +30,13 @@ class Movement:
         if self.prev is None or cv2.absdiff(thumb,self.prev).mean()>.30:
             self.last_change=now
         self.prev=thumb
-        if now-self.last_change>2.0:
+        frozen=now-self.last_change>2.0
+        if frozen or (self.recent and now-self.recent[-1][0]>.7):
             self.recent.clear()
             self.estimate=None
-            return None
+            self.still.clear()
+            self.reset_at=now
+            if frozen:return None
         speeds=[]
         for a in counter.tracks:
             if a['time']!=now:continue
@@ -36,53 +44,95 @@ class Movement:
                 self.seq+=1
                 a['_motion']=(self.seq,deque())
             uid,trace=a['_motion']
-            if trace and now-trace[-1][0]>.46:trace.clear()
+            if trace and (now-trace[-1][0]>.46 or trace[-1][0]<self.reset_at):
+                trace.clear()
+                self.still.pop(uid,None)
             trace.append((now,a['p'],a['w'],a['h']))
             while len(trace)>1 and now-trace[1][0]>=.7:trace.popleft()
             then,p,w,h=trace[0]
-            if now-then<.48 or len(trace)<3:continue
+            if now-then<.32 or len(trace)<3:continue
             if a['votes'].sum()/a['n']<.24:continue
-            delta=a['p']-counter.start
-            lateral=delta@counter.axis/counter.length
-            # Only consider tracks in a band across the observed lanes.
-            if not -.04<=lateral<=counter.length+.04 or abs(delta@counter.normal)>.18:continue
-            size=np.maximum([.024,.03],[(w+a['w'])/2,(h+a['h'])/2])
-            speed=float(np.linalg.norm((a['p']-p)/size)/(now-then))
+            # Scalar arithmetic avoids per-track NumPy temporaries on the VPS.
+            x=a['p'][0]-counter.start[0]
+            y=a['p'][1]-counter.start[1]
+            lateral=(x*counter.axis[0]+y*counter.axis[1])/counter.length
+            if not -.04<=lateral<=counter.length+.04:continue
+            if abs(x*counter.normal[0]+y*counter.normal[1])>.18:continue
+            # At 5 fps a short track can last only three sampled frames.
+            # Accept obvious motion early, but wait longer to infer a stop.
+            dx=(a['p'][0]-p[0])/max(.024,(w+a['w'])/2)
+            dy=(a['p'][1]-p[1])/max(.03,(h+a['h'])/2)
+            speed=math.hypot(dx,dy)/(now-then)
+            if now-then<.48 and speed<SLOW:continue
             if speed<6:
                 speeds.append((uid,speed))
-                if speed>=STILL:self.still[uid]=now
+                if speed>=STILL:self.still.pop(uid,None)
                 else:self.still.setdefault(uid,then)
         self.recent.append((now,speeds))
-        while now-self.recent[0][0]>18:self.recent.popleft()
-        seen={i for _,row in self.recent for i,_ in row}
-        for uid in [u for u in self.still if u not in seen]:del self.still[uid]
-        if now-self.last_score>=.8:
+        while now-self.recent[0][0]>HISTORY:self.recent.popleft()
+        if now-self.last_score>=SCORE_INTERVAL-1e-6:
             self.last_score=now
             self.estimate=self.score()
         return self.estimate
 
     def score(self):
         if not self.recent:return
-        span=self.recent[-1][0]-self.recent[0][0]
-        if span<7.5:return
+        now=self.recent[-1][0]
+        span=now-self.recent[0][0]
+        if span<FIRST_READING-1e-6:return
         frames=[v for _,v in self.recent]
+        # Prune on scoring ticks only. Parking decisions always use the full history.
+        if self.still:
+            seen={uid for row in frames for uid,_ in row}
+            for uid in self.still.keys()-seen:del self.still[uid]
         parked=self.parked(frames)
         if parked:frames=[[item for item in row if item[0] not in parked] for row in frames]
-        data=[item for row in frames for item in row]
-        distinct=len({i for i,_ in data})
-        if distinct<3 or len(data)<16 or not any(frames[-10:]):return
-        # Stop fraction and queue persistence are deliberately independent of throughput.
-        speed=np.array([s for _,s in data])
-        stopped=float((speed<.16).mean())
-        slow=float((speed<.45).mean())
-        queue=sum(sum(s<.16 for _,s in row)>=2 for row in frames)/len(frames)
-        if queue>=.60 and stopped>=.72:level='stopped'
+        start=len(frames)-1
+        while start and now-self.recent[start-1][0]<=FAST_WINDOW+1e-6:start-=1
+        recent=frames[start:]
+        # Recognise clear conditions from recent motion. Sparse lanes can use
+        # more of the turn to accumulate enough independent tracks.
+        result=self._classify(recent,now-self.recent[start][0],len(parked),fast=True)
+        if result:return result
+        if start:
+            return self._classify(frames,span,len(parked),fast=span<7.5)
+
+    @staticmethod
+    def _classify(frames,span,parked,fast):
+        if not any(frames[-3:] if fast else frames[-10:]):return
+        ids=set()
+        observations=stops=slows=queues=occupied=multiple=0
+        for row in frames:
+            if not row:continue
+            occupied+=1
+            multiple+=len(row)>=2
+            stationary=0
+            for uid,speed in row:
+                ids.add(uid)
+                observations+=1
+                stationary+=speed<STILL
+                slows+=speed<SLOW
+            queues+=stationary>=2
+            stops+=stationary
+        if len(ids)<3 or observations<(10 if fast else 16):return
+        stopped=stops/observations
+        slow=slows/observations
+        queue=queues/len(frames)
+        if fast:
+            # Demand sustained evidence before overriding a longer estimate.
+            if occupied<len(frames)*.5:return
+            if queue>=.60 and stopped>=.72:level='stopped'
+            elif queue>=.55 and stopped>=.40:level='heavy'
+            elif slow>=.60 and multiple>=len(frames)*.4 and stopped<.4:level='slow'
+            elif slow<=.30 and queue<.20:level='moving'
+            else:return
+        elif queue>=.60 and stopped>=.72:level='stopped'
         elif queue>=.28 and stopped>=.40:level='heavy'
-        elif slow>=.50 and sum(len(row)>=2 for row in frames)>=len(frames)*.18:level='slow'
-        elif slow<.50 and sum(bool(row) for row in frames)>=len(frames)*.30:level='moving'
+        elif slow>=.50 and multiple>=len(frames)*.18:level='slow'
+        elif slow<.50 and occupied>=len(frames)*.30:level='moving'
         else:return
-        return dict(level=level,seconds=round(span,1),tracks=distinct,
-                    stopped=round(stopped*100),queued=round(queue*100),parked=len(parked))
+        return dict(level=level,seconds=round(span,1),tracks=len(ids),
+                    stopped=round(stopped*100),queued=round(queue*100),parked=parked)
 
     def parked(self,frames):
         """Tracks that stood still for PARKED_SECONDS while other vehicles moved past."""
@@ -92,5 +142,5 @@ class Movement:
         for row in frames:
             for uid,speed in row:
                 if speed>=STILL:candidates.discard(uid)
-        moving=sum(speed>=.45 for row in frames for uid,speed in row if uid not in candidates)
+        moving=sum(speed>=SLOW for row in frames for uid,speed in row if uid not in candidates)
         return candidates if moving>=3 else set()

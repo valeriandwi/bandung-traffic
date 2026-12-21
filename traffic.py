@@ -70,6 +70,7 @@ def init():
         con.execute('CREATE TABLE IF NOT EXISTS backoff (camera_id TEXT PRIMARY KEY, failures INT)')
         # One congestion estimate per analysed segment, for the daily road ranking.
         con.execute('CREATE TABLE IF NOT EXISTS roads (processed_wib TEXT, camera INTEGER, level TEXT, seconds REAL, stopped INT, queued INT)')
+        daily.init(con)
         saved={key:json.loads(v) for key,v in con.execute('SELECT * FROM learned')}
         for i,c in enumerate(CAM):
             if c['id'] in saved and i!=68:
@@ -725,12 +726,13 @@ class Handler(BaseHTTPRequestHandler):
             img=images.get(selected) if active() and live.fresh(state.get(selected,{}),time.time()) else None
             return self.send(img or b'','image/jpeg',200 if img else 404)
         if path=='/daily':
+            query=parse_qs(urlsplit(self.path).query)
+            day=query.get('day',[None])[0]
+            today=dt.datetime.now(WIB).date().isoformat()
             with db() as con:
-                available=daily.days(con)
-                day=parse_qs(urlsplit(self.path).query).get('day',[None])[0]
-                if day not in available:day=available[0] if available else dt.datetime.now(WIB).date().isoformat()
-                out=daily.report(con,day,CAM,ROAD_LINKS)
-            return self.send(json.dumps(dict(out,days=available)).encode())
+                out=daily.report(con,day,CAM,ROAD_LINKS,
+                    today=None if day and query.get('days')==['0'] else today)
+            return self.send(dict(out,today=today))
         if path=='/counts.csv':
             buffer=io.StringIO()
             writer=csv.writer(buffer)

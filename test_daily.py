@@ -52,10 +52,15 @@ class Daily(unittest.TestCase):
         self.assertIsNone(out['roads'][2]['score'])
         self.assertEqual(out['congestionReadings'],4)
 
-    def test_database(self):
+    def database(self):
         con=sqlite3.connect(':memory:')
         con.execute('CREATE TABLE counts (processed_wib TEXT, camera INTEGER, mode TEXT, seconds REAL, gate TEXT, a2w INT, acar INT, atruck INT, abus INT, b2w INT, bcar INT, btruck INT, bbus INT)')
         con.execute('CREATE TABLE roads (processed_wib TEXT, camera INTEGER, level TEXT, seconds REAL, stopped INT, queued INT)')
+        self.addCleanup(con.close)
+        return con
+
+    def test_database(self):
+        con=self.database()
         con.execute("INSERT INTO counts VALUES ('2026-12-17T07:00:00+07:00',0,'parallel',30,'[]',2,3,0,0,1,1,0,0)")
         con.execute("INSERT INTO counts VALUES ('2026-12-18T07:00:00+07:00',0,'parallel',30,'[]',2,3,0,0,1,1,0,0)")
         con.execute("INSERT INTO roads VALUES ('2026-12-18T07:00:05+07:00',0,'heavy',13,50,40)")
@@ -64,5 +69,42 @@ class Daily(unittest.TestCase):
         self.assertEqual(out['vehicles'],7*120)
         self.assertEqual(out['byType'],{'twoWheelers':360,'cars':480,'trucks':0,'buses':0})
         self.assertEqual(out['roads'][0]['level'],'heavy')
+
+    def test_initial_lookup_and_fallback(self):
+        con=self.database()
+        daily.init(con)
+        today='2026-12-21'
+        empty=daily.report(con,None,CAMS,LINKS,today=today)
+        self.assertEqual((empty['day'],empty['days'],empty['vehicles']),(today,[],0))
+        con.execute("INSERT INTO counts VALUES ('2026-12-17T23:59:59+07:00',0,'parallel',30,'[]',0,2,0,0,0,1,0,0)")
+        con.execute("INSERT INTO roads VALUES ('2026-12-19T00:00:00+07:00',0,'slow',13,50,40)")
+        trace=[]
+        con.set_trace_callback(trace.append)
+        out=daily.report(con,'missing',CAMS,LINKS,today=today)
+        self.assertEqual(len(trace),1)
+        self.assertEqual(out['days'],['2026-12-19','2026-12-17'])
+        self.assertEqual((out['day'],out['vehicles'],out['congestionReadings']),('2026-12-19',0,1))
+        explicit=daily.report(con,'2026-12-17',CAMS,LINKS,today=today)
+        self.assertEqual((explicit['day'],explicit['vehicles'],explicit['congestionReadings']),('2026-12-17',360,0))
+
+    def test_selected_day_uses_one_indexed_statement(self):
+        con=self.database()
+        counts=[row(0,0,6,2),row(0,0,6,3),row(0,0,0,500),row(23,1,60,10)]
+        roads=[('2026-12-18T00:00:00+07:00',0,'moving')]*3+[
+            ('2026-12-18T23:59:59+07:00',0,'heavy'),('2026-12-18T01:00:00+07:00',1,'unknown')]
+        con.executemany("INSERT INTO counts VALUES (?,?,'parallel',?,'[]',?,?,?,?,?,?,?,?)",counts)
+        con.executemany("INSERT INTO roads VALUES (?,?,?,13,0,0)",roads+[
+            ('2026-12-17T23:59:59+07:00',0,'heavy'),('2026-12-19T00:00:00+07:00',0,'slow')])
+        daily.init(con)
+        daily.init(con)
+        trace=[]
+        con.set_trace_callback(trace.append)
+        result=daily.report(con,'2026-12-18',CAMS,LINKS)
+        self.assertEqual(len(trace),1)
+        self.assertNotIn('available',trace[0])
+        self.assertEqual(result,dict(day='2026-12-18',**daily.estimate(counts,roads,CAMS,LINKS)))
+        plan=' '.join(r[-1] for r in con.execute('EXPLAIN QUERY PLAN '+trace[0]))
+        for name in ('counts_day','roads_day'):
+            self.assertIn(name,plan)
 
 if __name__=='__main__':unittest.main()
