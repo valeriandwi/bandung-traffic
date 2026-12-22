@@ -1,7 +1,7 @@
 """Checks for camera-relative movement and queue classification."""
 import unittest
 import numpy as np
-from congestion import Movement
+from congestion import Movement,MAX_SPOTS
 from traffic import Counter
 
 class Conditions(unittest.TestCase):
@@ -70,6 +70,86 @@ class Conditions(unittest.TestCase):
         r=self.drive([.3,.66],3,15)
         self.assertEqual(r['parked'],0)
         self.assertEqual(r['level'],'heavy')
+
+    def visit(self,still,moving,spots,seconds=12,shake=0):
+        """One 12 s camera turn. `still` holds (x,seconds) cars that stand at x for that long, then drive off."""
+        tracker=Counter([.1,.5,.9,.5])
+        m=Movement(spots=spots)
+        frame=np.zeros((240,320,3),np.uint8)
+        rows=[]
+        for j in range(int(seconds*5)):
+            frame[10:90]=255*(j%2)
+            t=j/5
+            cars=[(x+max(0,t-stay)*.1+shake*(j%2),.52,.08,.1,1,.9) for x,stay in still]
+            cars+=[(.15+((t*.1+k*.25)%.7),.47,.08,.1,1,.9) for k in range(moving)]
+            tracker.step(t,cars)
+            r=m.step(t,tracker,frame)
+            if r:rows.append(r)
+        return rows
+    def test_parked_cars_left_out_from_second_visit(self):
+        spots=[]
+        carts=[(.3,99),(.66,99)]
+        # A turn is shorter than PARKED_SECONDS, so the first visit still reads the two cars as a queue.
+        self.assertEqual(self.visit(carts,3,spots)[-1]['level'],'heavy')
+        again=self.visit(carts,3,spots)
+        self.assertEqual({r['level'] for r in again},{'moving'})
+        self.assertEqual(again[-1]['parked'],2)
+        self.assertEqual(len(spots),2)
+    def test_cart_box_jitter_on_remembered_spot(self):
+        spots=[]
+        carts=[(.3,99),(.66,99)]
+        self.visit(carts,3,spots)
+        # A detector box that shakes a little reads as a speed above STILL, but it is not traffic.
+        again=self.visit(carts,3,spots,shake=.01)
+        self.assertEqual({r['level'] for r in again},{'moving'})
+        self.assertEqual(again[-1]['parked'],2)
+    def test_cart_that_leaves_is_forgotten(self):
+        spots=[]
+        carts=[(.3,99),(.66,99)]
+        self.visit(carts,3,spots)
+        self.visit([],3,spots)
+        self.assertEqual(spots,[])
+        # Two stopped cars on the old spots count again.
+        self.assertEqual(self.visit(carts,3,spots)[-1]['level'],'heavy')
+    def test_memory_survives_a_turn_without_video(self):
+        spots=[[.3,.52,.08,.1]]
+        Movement(spots=spots)
+        self.assertEqual(len(spots),1)
+    def test_memory_is_bounded(self):
+        spots=[]
+        self.visit([(.12+n*.075,99) for n in range(10)],3,spots)
+        self.assertEqual(len(spots),MAX_SPOTS)
+    def test_jam_in_two_visits(self):
+        spots=[]
+        for _ in range(2):
+            r=self.visit([(.3,99),(.45,99),(.66,99)],0,spots)[-1]
+            self.assertEqual((r['level'],r['parked']),('stopped',0))
+        self.assertEqual(spots,[])
+    def test_red_light_queue_beside_moving_lane(self):
+        spots=[]
+        for _ in range(2):
+            rows=self.visit([(.3,8),(.45,8),(.66,8)],3,spots)
+            self.assertTrue(any(r['level']=='heavy' for r in rows))
+            self.assertEqual({r['parked'] for r in rows},{0})
+        self.assertEqual(spots,[])
+    def test_cart_with_real_queue_behind(self):
+        spots=[]
+        # The cart at .3 never moves. The queue at .5 and .66 clears after 6 s.
+        scene=[(.3,99),(.5,6),(.66,6)]
+        self.visit(scene,3,spots)
+        self.assertEqual(len(spots),1)
+        rows=self.visit(scene,3,spots)
+        self.assertTrue(any(r['level']=='heavy' and r['parked']==1 for r in rows))
+    def test_queue_front_car_on_remembered_spot(self):
+        # One car stood at .66 for a whole visit beside moving traffic, so that spot is remembered.
+        spots=[]
+        self.visit([(.66,99)],3,spots)
+        # Later a three-car queue waits there. Its front car is left out, the other two still make a queue.
+        r=self.visit([(.3,99),(.45,99),(.66,99)],3,spots)[-1]
+        self.assertEqual((r['level'],r['parked']),('heavy',1))
+        # shortcut: a two-car queue behind the same spot loses its front car and reads moving; accepted until a real case shows up.
+        r=self.visit([(.5,99),(.66,99)],3,[[.66,.52,.08,.1]])[-1]
+        self.assertEqual((r['level'],r['parked']),('moving',1))
 
     def timeline(self,rate,level='moving',pause=None):
         tracker=Counter([.04,.5,.96,.5])
