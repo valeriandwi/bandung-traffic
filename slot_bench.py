@@ -21,6 +21,7 @@ def main():
     ap.add_argument('--detector',choices=t.DETECTORS,default='fast')
     ap.add_argument('--hw-decode',action='store_true')
     ap.add_argument('--baseline',action='store_true',help='Disable the rotation classifiers for a comparison')
+    ap.add_argument('--collect',action='store_true',help='Benchmark feature collection in a temporary directory')
     opts=ap.parse_args()
     if opts.repeat<1:ap.error('--repeat must be positive')
     if opts.baseline:t.ROTATION_MODEL=None
@@ -61,6 +62,10 @@ def main():
         @property
         def raw(s):return s.model.raw
 
+    if opts.collect:
+        import adaptive
+        t.collector=adaptive.Collector(t.history.parent/'atlas-learning',(t.ROTATION_MODEL,t.verifier))
+        t.collector.thread.start()
     proc=psutil.Process()
     start_rss=proc.memory_info().rss
     peak=[start_rss]
@@ -83,6 +88,9 @@ def main():
     for w in workers:w.join()
     cpu=real.process_time()-cpu;wall=real.time()-wall
     stop.set()
+    if opts.collect:
+        t.collector.stop.set()
+        print('Collection test database:',t.collector.folder)
     video=seconds*opts.repeat*len(cams)
     counts=t.state[opts.camera]['counts'] or []
     print(f'decoder: {"GPU" if accel else "CPU"}  slots: {len(cams)}  video: {video:.0f} s in {wall:.1f} s')

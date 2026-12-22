@@ -46,6 +46,7 @@ evidence, backoff = {}, {}
 history = ROOT/'counts.sqlite'
 baseline=json.loads((ROOT/'calibration.json').read_text()) if (ROOT/'calibration.json').exists() else {}
 automatic={int(k):v for k,v in baseline.items() if v.get('gate') and CAM[int(k)]['id']==v['id']}
+collector=None
 ROTATION_MODEL=rotation_model.load()
 verifier=twowheel.Verifier() if twowheel.FILE.exists() else None
 
@@ -516,8 +517,11 @@ def segments(i,mode,model,external=None,sink=None):
         return active() and rotating
     calibrated=profile=='antapani-v2'
     learning=profile=='learning'
-    rotation=ROTATION_MODEL if (not calibrated and not learning and mode in ('rotation','parallel','server')
+    # One immutable pair per camera turn; never change weights mid-track.
+    rotation_model_for_turn,check_bikes=collector.current if collector else (ROTATION_MODEL,verifier)
+    rotation=rotation_model_for_turn if (not calibrated and not learning and mode in ('rotation','parallel','server')
         and BACKGROUND_RATE==5 and getattr(model,'profile',None)=='fast') else None
+    if rotation is None:check_bikes=verifier
     tracker=Antapani(getattr(model,'profile','original')) if calibrated else learner(i,gate) if learning else Counter(gate or DEFAULT,rotation=rotation)
     motion=congestion.Movement()
     window=live.Window()
@@ -588,15 +592,17 @@ def segments(i,mode,model,external=None,sink=None):
                         if not calibrated:tracker.night=night
                     decoded+=1
                     if fast:
-                        hits=fast.step(model,verifier,frame,rate,False,None if learning else tracker.near_gate,
+                        hits=fast.step(model,check_bikes,frame,rate,False,None if learning else tracker.near_gate,
                                        night=night and not learning,lift=lift)
                     else:
                         options={'rotation':rotation} if rotation is not None else {}
                         if lift:options['lift']=True
                         hits=model(frame,**options)
+                    if collector and rotation is not None and isinstance(hits,Detections):
+                        collector.offer(CAM[i]['id'],night,frame,model.raw)
                     if calibrated:tracker.step(elapsed,hits,model.raw)
                     else:
-                        if fast is None and verifier is not None:verifier.add(frame,model.raw,hits)
+                        if fast is None and check_bikes is not None:check_bikes.add(frame,model.raw,hits)
                         tracker.step(elapsed,hits)
                         if learning and elapsed-last_fit>=1:
                             last_fit=elapsed
@@ -733,7 +739,7 @@ def saver():
         except Exception as ex:print('Could not save readings:',ex,flush=True)
 
 def main():
-    global rotating,continuous,slots,pool,fleet_mode,history,BACKGROUND_RATE,HW_DECODE
+    global rotating,continuous,slots,pool,fleet_mode,history,BACKGROUND_RATE,HW_DECODE,collector
     ap=argparse.ArgumentParser()
     ap.add_argument('--database',type=Path,default=history,help='SQLite history and calibration file (default: counts.sqlite in this folder)')
     ap.add_argument('--detector',choices=DETECTORS,default='fast',help='Image size for vehicle detection')
@@ -745,6 +751,9 @@ def main():
     ap.add_argument('--dense',action='store_true',help='Analyse background feeds at 12 frames per second for more motorcycles, with fewer slots')
     ap.add_argument('--hw-decode',action='store_true',help='Decode video on the GPU when OpenCV supports it, otherwise fall back to the CPU')
     ap.add_argument('--small-streams',action='store_true',help='Pick the smallest listed stream that still fills the detector input')
+    ap.add_argument('--auto-learn',action=argparse.BooleanOptionalAction,
+                    default=os.getenv('ATLAS_LEARNING')=='1',
+                    help='Collect feature samples and train small classifiers alongside fast rotation')
     opts=ap.parse_args()
     HW_DECODE=opts.hw_decode
     regional.SMALL_STREAMS=opts.small_streams
@@ -770,6 +779,11 @@ def main():
     print('Bandung Traffic',LOCAL,flush=True)
     if not rotating and not fleet_mode:print('Live playback only. Counting is disabled.',flush=True)
     elif rotating:print('Monitoring continues until stopped.' if continuous else 'Monitoring only with an open dashboard.',flush=True)
+    if opts.auto_learn and rotating and opts.detector=='fast' and not opts.dense and ROTATION_MODEL and verifier:
+        import adaptive
+        collector=adaptive.Collector(history.resolve().parent/'atlas-learning',(ROTATION_MODEL,verifier))
+        collector.thread.start()
+        print('Background learning enabled:',collector.folder,flush=True)
     if rotating:
         pool=live.CameraPool(globals(),slots)
         pool.model=model
@@ -781,6 +795,7 @@ def main():
     try:server.serve_forever()
     except KeyboardInterrupt:
         if pool:pool.stop.set()
+        if collector:collector.stop.set()
         server.server_close()
         save()
 if __name__=='__main__':main()

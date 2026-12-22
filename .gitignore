@@ -39,3 +39,9 @@ pilot.json
 /antapani-test.mp4
 /site/dist/antapani.mp4
 /site/dist/poster.jpg
+
+# Local classifier features, reports and weights
+atlas-learning/
+
+# Local advertisement export
+/Bandung-Traffic-Atlas.mp4
