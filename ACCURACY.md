@@ -100,14 +100,26 @@ Fly Over Antapani 01 has its own two-line counter and a two-wheeler classifier t
 | Fast, after tuning | 44 | 7 | 9 | 86.3% | 83.0% | 84.6% |
 | Original 640 × 640 | 33 | 2 | 20 | 94.3% | 62.3% | not reported |
 
-A local rerun with the fast detector matched 43 crossings with 6 extras and 10 misses both before and after the general tracker update. The table records the earlier measurements. These results cover one camera in daylight. They don't measure other cameras, other vehicle classes or the congestion labels. Rerun with `python benchmark.py --detector fast` or `--detector original`. More detail is in [docs/DETAILS.md](docs/DETAILS.md).
+A local rerun with the fast detector matched 43 crossings with 6 extras and 10 misses both before and after the general tracker update. The table records the earlier measurements. These results cover one camera in daylight. They don't measure other cameras or other vehicle classes. Rerun with `python benchmark.py --detector fast` or `--detector original`. More detail is in [docs/DETAILS.md](docs/DETAILS.md).
+
+## Congestion labels
+
+On 22 December 2026, 209 clips of about 14 seconds were labelled by eye from four still frames each, before looking at the reading. Heavy and stopped count as one level, and a borderline clip accepts two neighbouring levels. The rules were tuned on 162 of the clips. The other 47 were recorded afterwards, about half of them from cameras that read heavy or stopped at that moment.
+
+| 47 clips not used for tuning | Before | After |
+|---|---:|---:|
+| Correct level | 38 | 40 |
+| Heavy or stopped readings that were a queue | 8 of 13 | 8 of 9 |
+| Queues read as heavy or stopped | 8 of 9 | 8 of 9 |
+
+These are small numbers: 8 of 9 is compatible with anything from about 57% to 98%. The clips are from 17:55 to 18:15, so there is no full daylight or late night. Each clip was read without the memory of parked cars, as just after a restart. The labels come from one reviewer, an AI model, and nobody has checked them.
 
 ## Not yet measured
 
 - Night-time accuracy.
 - Precision and recall for trucks and buses across cameras.
 - Hand counts on the newer settings (rider rule, `--dense`) on general cameras.
-- The congestion labels and the daily estimates.
+- The congestion labels at night and at midday, and the daily estimates.
 
 ## Rerun the check yourself
 
