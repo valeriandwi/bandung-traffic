@@ -4,9 +4,10 @@ from types import SimpleNamespace
 import live,traffic as t
 
 class AllFeeds(unittest.TestCase):
-    def test_parks_are_never_scheduled(self):
+    def test_views_without_a_road_are_never_scheduled(self):
         parks=[i for i,c in enumerate(t.CAM) if c.get('skip')]
-        self.assertEqual(parks,[303,*range(369,398),*range(413,436)])
+        # 4 and 5 show a driveway and building steps, 92 a parking lot. The rest are parks.
+        self.assertEqual(parks,[4,5,92,303,*range(369,398),*range(413,436)])
         self.assertFalse(set(parks)&set(live.direct(t.CAM)))
         self.assertFalse(set(parks)&set(t.direct_ids))
         # Jalan Tamansari, Taman Pramuka and Taman Sumbersari show roads: their cameras stay (303 is a dead feed).
@@ -34,7 +35,7 @@ class AllFeeds(unittest.TestCase):
                 t.history=old;t.state.clear();t.state.update(saved)
 
     def test_default_coverage(self):
-        self.assertEqual(len(live.direct(t.CAM)),453)
+        self.assertEqual(len(live.direct(t.CAM)),450)
         self.assertGreater(live.capacity(506),1)
         self.assertEqual(live.capacity(506,0),0)
         self.assertEqual(live.capacity(506,505),505)

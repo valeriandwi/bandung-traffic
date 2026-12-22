@@ -9,8 +9,8 @@ class Checks(unittest.TestCase):
         self.assertEqual(sum(bool(c['lat'] and c['lng']) for c in CAM),500)
 
         self.assertEqual(sum(bool(c.get('external')) for c in CAM),17)
-        self.assertEqual(sum(bool(c.get('skip')) for c in CAM),53)
-        # Positions are identities: parks are flagged, never deleted, so these keep their meaning.
+        self.assertEqual(sum(bool(c.get('skip')) for c in CAM),56)
+        # Positions are identities: parks and views without a road are flagged, never deleted, so these keep their meaning.
         for i,key in {0:'6f1065bd',68:'a3b2f2de',196:'53cb171c',315:'61c71345',522:'cimahi-195'}.items():
             self.assertTrue(CAM[i]['id'].startswith(key))
         self.assertEqual(len(set(c['id'] for c in CAM)),523)
@@ -150,7 +150,7 @@ class Checks(unittest.TestCase):
         traffic.init()
         now=time.time()
         rows=[[.1,.2,.1,.8,0],[.2,.2,.2,.8,1],[.3,.2,.3,.8,1]]
-        traffic.keep(5,rows)
+        traffic.keep(6,rows)
         traffic.state[7]=dict(status='sampling',sourceTime=now-100,windowSeconds=12,windowCounts=[1,2,0,0,0,1,0,0],road=dict(level="slow",observed=now-100))
         traffic.state[8]=dict(status='unavailable',message='Video unavailable')
         traffic.pool=mock.Mock()
@@ -161,8 +161,8 @@ class Checks(unittest.TestCase):
         for k in names[1:-1]:setattr(traffic,k,{})
         traffic.pool=None
         traffic.init()
-        self.assertEqual(traffic.evidence[5],rows)
-        tracker=traffic.learner(5)
+        self.assertEqual(traffic.evidence[6],rows)
+        tracker=traffic.learner(6)
         self.assertEqual(tracker.evidence,rows)
         self.assertEqual(tracker.window0,2)
         self.assertEqual(traffic.state[7]['windowCounts'],[1,2,0,0,0,1,0,0])
@@ -173,8 +173,8 @@ class Checks(unittest.TestCase):
         rotation.restore(traffic.backoff)
         self.assertEqual(rotation.failures,{9:2})
         self.assertTrue(rotation.resting(9))
-        traffic.forget(5)
+        traffic.forget(6)
         traffic.evidence.clear();traffic.init()
-        self.assertNotIn(5,traffic.evidence)
+        self.assertNotIn(6,traffic.evidence)
 
 if __name__=='__main__':unittest.main()
