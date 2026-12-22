@@ -37,6 +37,15 @@ FAST_WINDOW=3.2
 FIRST_READING=2.4
 # From this many seconds the reading covers the whole visit. Before that, FAST_WINDOW gives an early one.
 WHOLE_VISIT=8
+# Over a whole visit each vehicle counts once: "waiting" when its median speed is below SLOW, "passing" when it
+# travelled this many of its own lengths. Shorter tracks are mostly flicker and count as neither.
+PASSED=1.5
+# Motorbikes filter past a jam, so one that passes says less about the road than a car does.
+MOTORBIKE=.25
+# Slow needs at least one vehicle waiting for every PASSING_PER_WAITING that pass.
+PASSING_PER_WAITING=2
+# A slow road counts as heavy when at least this many vehicles wait, and as many for each one that passes.
+QUEUE=4
 SCORE_INTERVAL=.4
 HISTORY=18
 
@@ -57,6 +66,7 @@ class Movement:
         self.reset_at=-1
         # Start of each stationary stretch, indexed by the local track number.
         self.still={}
+        self.motorbikes=set()
         # [since, recent boxes, median box, last time] of each track that has not left its place.
         self.boxes={}
 
@@ -126,6 +136,7 @@ class Movement:
             if now-then<.48 and speed<SLOW:continue
             if speed<6:
                 speeds.append((uid,speed))
+                (self.motorbikes.add if a['k']==0 else self.motorbikes.discard)(uid)
                 if speed>=STILL:self.still.pop(uid,None)
                 else:self.still.setdefault(uid,then)
         self.recent.append((now,speeds))
@@ -180,7 +191,7 @@ class Movement:
         parked=self.parked(frames)
         if parked:frames=[[item for item in row if item[0] not in parked] for row in frames]
         # One label for the visit, so its last seconds do not decide it.
-        if span>=WHOLE_VISIT:return self._classify(frames,span,len(parked),fast=False)
+        if span>=WHOLE_VISIT:return self.by_vehicle(self._classify(frames,span,len(parked),fast=False),parked)
         start=len(frames)-1
         while start and now-self.recent[start-1][0]<=FAST_WINDOW+1e-6:start-=1
         recent=frames[start:]
@@ -190,6 +201,38 @@ class Movement:
         if result:return result
         if start:
             return self._classify(frames,span,len(parked),fast=True)
+
+    def by_vehicle(self,result,parked):
+        """Correct a whole-visit level by counting each vehicle once.
+        Frames favour whatever stays in view, so two parked cars outweigh twenty that drive past."""
+        if not result:return
+        tracks={}
+        for now,row in self.recent:
+            for uid,speed in row:tracks.setdefault(uid,[]).append((now,speed))
+        self.motorbikes&=tracks.keys()
+        passing=waiting=0
+        places=[]
+        for uid,seen in tracks.items():
+            if uid in parked:continue
+            speed=sorted(v for _,v in seen)[len(seen)//2]
+            if speed>=SLOW:
+                # The first speed of a track already covers about half a second of travel.
+                if speed*(seen[-1][0]-seen[0][0]+.5)>=PASSED:passing+=MOTORBIKE if uid in self.motorbikes else 1
+                continue
+            if uid in self.boxes:
+                # The detector can lose a standing vehicle and find it again as a new track.
+                x,y,w,h=self.boxes[uid][2]
+                if any(abs(x-a)<=LEAVE*max(w,c) and abs(y-b)<=LEAVE*max(h,d) for a,b,c,d in places):continue
+                places.append((x,y,w,h))
+            waiting+=1
+        level=result['level']
+        if level in ('heavy','stopped'):
+            # One level at most: a short queue at a red light beside a moving lane looks the same as parked cars.
+            if passing>waiting:level='slow'
+        elif level=='slow':
+            if passing>PASSING_PER_WAITING*waiting:level='moving'
+            elif result['stopped']>=40 and waiting>=QUEUE*max(1,passing):level='heavy'
+        return {**result,'level':level}
 
     @staticmethod
     def _classify(frames,span,parked,fast):
