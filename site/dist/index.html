@@ -21,7 +21,7 @@
 <div class="swatches" id="countLegend" hidden aria-label="Crossings per minute"><span><i></i>1–19</span><span><i></i>20–49</span><span><i></i>50+</span><span><i></i>N/A</span></div>
 <div class="offlineKey" id="volumeKey" hidden><i></i>Dashed · volume in vehicles/min</div>
 <div class="offlineKey" id="offlineKey" hidden><img id="offlineGlyph" alt="">Camera unavailable</div>
-<div class="offlineKey heldKey" id="heldKey" hidden><i></i>Faded · last reading from an earlier visit</div>
+<div class="offlineKey heldKey" id="heldKey" hidden><i></i>Faded · earlier reading, up to 15 min</div>
 <div class="keySource"><span id="samplePeriod"></span><span id="coverage"></span></div>
 </section>
 <aside aria-label="Traffic dashboard">
@@ -48,6 +48,7 @@
 <span class="tag" id="badge" hidden>Live</span>
 </div>
 <div class="row meta"><span id="when"></span></div>
+<div id="previousReading" hidden></div>
 <section id="roadCard" hidden aria-label="CCTV congestion estimate">
 <div class="roadHead"><strong id="roadLevel"></strong><span id="roadTime"></span></div>
 <div id="roadName"></div><div id="roadDetail"></div></section>
@@ -64,7 +65,7 @@
 <h3>Camera activity</h3><p>Choose a total to see its cameras. Measured includes readings from the last hour. Counting now shows active measurements. On queue includes cameras waiting for another turn, even when they already have a reading.</p>
 <h3>Live cameras</h3><p>Select a street section, camera marker or search result to watch the live feed. Camera video can be delayed. Counts update on scheduled visits, so the latest reading may show different traffic from the live picture. Two-wheelers include motorcycles and bicycles.</p>
 <h3>Vehicles on the map</h3><p>Tilt the map and zoom in to see cars, motorcycles and buses in 3D. The animation uses camera counts and movement estimates. Vehicles spread out on clear roads and bunch up in queues. Fainter vehicles use earlier readings or the city average. Their positions and speeds are simulated.</p>
-<h3>Traffic conditions</h3><p>Congestion uses movement relative to each detected vehicle’s size and the persistence of queues close to the counting line. Camera coordinates and nearby street names give an approximate match. The color applies only to the camera area. No lane bearing, speed in km/h or travel time is inferred. A traffic light, parked vehicles or a blocked view can affect the estimate.</p><p>Fresh readings stay sharp for 45 seconds. Faded readings show earlier visits. The public video stream itself can be delayed.</p><p>Colored markers show the estimated number of vehicles crossing each camera’s counting line per minute. Green means 1–19, amber 20–49 and coral 50 or more. Gray means there is no rate or no recorded crossing. Estimates use at least 12 seconds of video. A low count can indicate a queue or an empty road. A /min label always indicates volume. These colors measure crossings. They cannot tell whether traffic is moving freely.</p><p>Choose a marker to see the sample time and vehicle totals by type. A small clock marks an earlier reading. Map labels appear where space permits. Zoom in for more detail.</p>
+<h3>Traffic conditions</h3><p>Congestion uses movement relative to each detected vehicle’s size and the persistence of queues close to the counting line. Camera coordinates and nearby street names give an approximate match. The color applies only to the camera area. No lane bearing, speed in km/h or travel time is inferred. A traffic light, parked vehicles or a blocked view can affect the estimate.</p><p>Fresh readings stay sharp for 45 seconds. Older readings fade and show their age for up to 15 minutes. After that, the map clears the traffic color. Camera details keep the last available reading for up to an hour. Offline cameras keep their crossed-out icon. The public video stream itself can be delayed.</p><p>Colored markers show the estimated number of vehicles crossing each camera’s counting line per minute. Green means 1–19, amber 20–49 and coral 50 or more. Gray means there is no rate or no recorded crossing. Estimates use at least 12 seconds of video. A low count can indicate a queue or an empty road. A /min label always indicates volume. These colors measure crossings. They cannot tell whether traffic is moving freely.</p><p>Choose a marker to see the sample time and vehicle totals by type. A small clock marks an earlier reading. Map labels appear where space permits. Zoom in for more detail.</p>
 </dialog>
 <dialog id="daily" aria-labelledby="dailyTitle"><div class="row"><h2 id="dailyTitle">Daily traffic</h2><button id="dailyClose">Close</button></div>
 <div class="row dailyPick"><select id="dailyDay" aria-label="Day"></select><div class="modeSwitch" role="group" aria-label="Ranking order"><button data-order="worst" class="on" aria-pressed="true">Worst first</button><button data-order="best" aria-pressed="false">Best first</button></div></div>
