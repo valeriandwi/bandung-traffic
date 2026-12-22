@@ -57,13 +57,21 @@ class Daily(unittest.TestCase):
         names=[r['road'] for r in out['roads']]
         self.assertEqual(names,['Jalan Merdeka','Jalan Banceuy','Dago 01'])
         merdeka=out['roads'][0]
-        self.assertEqual((merdeka['rank'],merdeka['level'],merdeka['readings'],merdeka['cameras']),(1,'stopped',2,[1,2]))
+        # Two readings are shown but say too little for a rank.
+        self.assertEqual((merdeka['rank'],merdeka['level'],merdeka['readings'],merdeka['cameras']),(None,'stopped',2,[1,2]))
         self.assertEqual(merdeka['share'],{'moving':0,'slow':0,'heavy':50,'stopped':50})
         # Average per camera on the road, not the sum.
         self.assertEqual(merdeka['vehicles'],(60+20)*60//2)
         self.assertEqual(out['roads'][1]['level'],'slow')
         self.assertIsNone(out['roads'][2]['score'])
         self.assertEqual(out['congestionReadings'],4)
+
+    def test_few_readings_do_not_top_the_ranking(self):
+        slow=[('2026-12-18T08:00',0,'slow')]*daily.MIN_READINGS
+        out=daily.estimate([],slow+[('2026-12-18T08:00',3,'stopped')]*(daily.MIN_READINGS-1),CAMS,LINKS)
+        self.assertEqual([(r['road'],r['rank']) for r in out['roads']],[('Jalan Banceuy',1),('Dago 01',None)])
+        out=daily.estimate([],slow+[('2026-12-18T08:00',3,'stopped')]*daily.MIN_READINGS,CAMS,LINKS)
+        self.assertEqual([(r['road'],r['rank']) for r in out['roads']],[('Dago 01',1),('Jalan Banceuy',2)])
 
     def database(self):
         con=sqlite3.connect(':memory:')

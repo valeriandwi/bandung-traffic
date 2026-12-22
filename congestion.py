@@ -8,17 +8,25 @@ import cv2
 PARKED_SECONDS=20
 # A turn is only about 12 s, so PARKED_SECONDS alone never triggers there. A box that stood still for
 # REMEMBER_SECONDS beside moving traffic is remembered per camera. Only one found at the same spot on
-# CONFIRM visits in a row is left out on later visits, because a queue at a light looks the same once.
+# CONFIRM visits is left out on later visits, because a queue at a light looks the same once.
 REMEMBER_SECONDS=10
 CONFIRM=2
 MAX_SPOTS=8
 # On an empty road nothing moves past, so parked cars and a road sign read as a "truck" never confirm that way.
-# A box found at the same spot on QUIET_CONFIRM visits in a row, about 25 minutes, is left out without traffic too.
+# A box found at the same spot on QUIET_CONFIRM visits, about 25 minutes, is left out without traffic too.
 # Fewer visits would also catch the front car of a queue that happens to stop on the same spot at every red light.
 QUIET_CONFIRM=4
+# The detector can miss a parked car for a whole visit. A confirmed spot is kept through this many visits in a row
+# without its vehicle, and one still being confirmed through one, unless another vehicle drives over it, which shows
+# that it is a lane if this visit does not find the vehicle.
+MISSES=2
+# Enough to follow a vehicle that stands still. Reading it as traffic needs more.
+STAY_CONFIDENCE=.13
 # Same spot: centre within this share of the box size, width and height within 0.8 to 1.25 times.
 # Carts on camera 316 moved at most .06 between visits; queued cars on 120 and 218 came no closer than .18.
 SAME=.1
+# The detector places a box only to within about 4 of its 512 pixels, which is more than SAME for a small vehicle.
+PRECISION=.008
 # A detector box shakes, so one fast frame is not movement. A track starts a spot below JITTER speed and
 # gives it up only when its centre leaves the median box by more than LEAVE of the box size.
 JITTER=.3
@@ -27,14 +35,16 @@ STILL=.16
 SLOW=.45
 FAST_WINDOW=3.2
 FIRST_READING=2.4
+# From this many seconds the reading covers the whole visit. Before that, FAST_WINDOW gives an early one.
+WHOLE_VISIT=8
 SCORE_INTERVAL=.4
 HISTORY=18
 
 class Movement:
     def __init__(self,night=False,spots=None):
         self.night=night
-        # [x,y,w,h,visits beside traffic,visits in a row] of vehicles that stood still on earlier visits, kept by the caller per camera.
-        # On the first frame `spots` is rewritten to hold only those found again this visit plus new ones, so a vehicle that left is forgotten.
+        # [x,y,w,h,visits beside traffic,visits found,visits missed in a row] of vehicles that stood still on earlier visits, kept by the caller per camera.
+        # On the first frame each spot is marked as missed once more until it is found again, and dropped after too many misses.
         # shortcut: continuous modes (monitor, fleet) never start a new Movement, so a gone cart lingers until the next gap; upgrade if that shows.
         self.spots=[] if spots is None else spots
         self.known=None
@@ -47,13 +57,13 @@ class Movement:
         self.reset_at=-1
         # Start of each stationary stretch, indexed by the local track number.
         self.still={}
-        # [since, recent boxes, median box] of each track that has not left its place.
+        # [since, recent boxes, median box, last time] of each track that has not left its place.
         self.boxes={}
 
     def step(self,now,counter,frame):
         if self.known is None:
-            self.known=list(self.spots)
-            self.spots.clear()
+            self.known=[list(s) for s in self.spots]
+            self.spots[:]=[[*s[:6],s[6]+1] for s in self.known if s[6]<(MISSES if self.confirmed(s) else 1)]
         thumb=cv2.resize(cv2.cvtColor(cv2.resize(frame,(128,80)),cv2.COLOR_BGR2GRAY),(64,40))
         if self.prev is None or cv2.absdiff(thumb,self.prev).mean()>.30:
             self.last_change=now
@@ -81,7 +91,7 @@ class Movement:
             then,p,w,h=trace[0]
             if now-then<.32 or len(trace)<3:continue
             confidence=a['votes'].sum()/a['n']
-            if confidence<(.13 if self.night else .24):continue
+            if confidence<STAY_CONFIDENCE:continue
             # Scalar arithmetic avoids per-track NumPy temporaries on the VPS.
             x=a['p'][0]-counter.start[0]
             y=a['p'][1]-counter.start[1]
@@ -93,6 +103,10 @@ class Movement:
             dx=(a['p'][0]-p[0])/max(.024,(w+a['w'])/2)
             dy=(a['p'][1]-p[1])/max(.03,(h+a['h'])/2)
             speed=math.hypot(dx,dy)/(now-then)
+            if speed<6:
+                self.place(uid,now,then,speed,(a['p'][0],a['p'][1],a['w'],a['h']))
+                if speed>=SLOW and uid not in self.boxes:self.drive_over(trace[-2],trace[-1])
+            if confidence<(.13 if self.night else .24):continue
             if self.night:
                 # Average the two endpoints at each end of the trace to reduce
                 # bounding-box jitter from changing exposure and wet reflections.
@@ -112,7 +126,6 @@ class Movement:
             if now-then<.48 and speed<SLOW:continue
             if speed<6:
                 speeds.append((uid,speed))
-                self.place(uid,then,speed,(a['p'][0],a['p'][1],a['w'],a['h']))
                 if speed>=STILL:self.still.pop(uid,None)
                 else:self.still.setdefault(uid,then)
         self.recent.append((now,speeds))
@@ -122,7 +135,24 @@ class Movement:
             self.estimate=self.score()
         return self.estimate
 
-    def place(self,uid,since,speed,box):
+    @staticmethod
+    def confirmed(s):return s[4]>=CONFIRM or s[5]>=QUIET_CONFIRM
+
+    def drive_over(self,before,after):
+        """Use up a spot's misses when a vehicle of its size drives across its centre, so the next visit drops it.
+        Traffic also passes in front of parked cars, so finding the vehicle later this visit still resets the misses."""
+        (_,p,_,_),(_,q,w,h)=before,after
+        def crossed(s):
+            if not s[6] or not (.8*s[2]<=w<=1.25*s[2] and .8*s[3]<=h<=1.25*s[3]):return False
+            # Closest point of this step to the centre, in box sizes, so a fast vehicle cannot jump over it.
+            ax,ay=(p[0]-s[0])/s[2],(p[1]-s[1])/s[3]
+            dx,dy=(q[0]-p[0])/s[2],(q[1]-p[1])/s[3]
+            k=min(1,max(0,-(ax*dx+ay*dy)/((dx*dx+dy*dy) or 1)))
+            return abs(ax+k*dx)<=LEAVE and abs(ay+k*dy)<=LEAVE
+        for s in self.spots:
+            if crossed(s):s[6]=MISSES
+
+    def place(self,uid,now,since,speed,box):
         stay=self.boxes.get(uid)
         if stay:
             x,y,w,h=stay[2]
@@ -131,8 +161,9 @@ class Movement:
                 stay=None
         if not stay:
             if speed>=JITTER:return
-            stay=self.boxes[uid]=[since,deque(maxlen=50),None]
+            stay=self.boxes[uid]=[since,deque(maxlen=50),None,now]
         stay[1].append(box)
+        stay[3]=now
         stay[2]=[sorted(v)[len(v)//2] for v in zip(*stay[1])]
 
     def score(self):
@@ -142,12 +173,14 @@ class Movement:
         if span<FIRST_READING-1e-6:return
         frames=[v for _,v in self.recent]
         # Prune on scoring ticks only. Parking decisions always use the full history.
-        if self.still or self.boxes:
+        if self.still:
             seen={uid for row in frames for uid,_ in row}
-            for tracks in (self.still,self.boxes):
-                for uid in tracks.keys()-seen:del tracks[uid]
+            for uid in self.still.keys()-seen:del self.still[uid]
+        for uid in [u for u,b in self.boxes.items() if now-b[3]>HISTORY]:del self.boxes[uid]
         parked=self.parked(frames)
         if parked:frames=[[item for item in row if item[0] not in parked] for row in frames]
+        # One label for the visit, so its last seconds do not decide it.
+        if span>=WHOLE_VISIT:return self._classify(frames,span,len(parked),fast=False)
         start=len(frames)-1
         while start and now-self.recent[start-1][0]<=FAST_WINDOW+1e-6:start-=1
         recent=frames[start:]
@@ -156,7 +189,7 @@ class Movement:
         result=self._classify(recent,now-self.recent[start][0],len(parked),fast=True)
         if result:return result
         if start:
-            return self._classify(frames,span,len(parked),fast=span<7.5)
+            return self._classify(frames,span,len(parked),fast=True)
 
     @staticmethod
     def _classify(frames,span,parked,fast):
@@ -197,12 +230,11 @@ class Movement:
 
     def parked(self,frames):
         """Tracks that stood still for PARKED_SECONDS, or sit on a confirmed spot, while other vehicles moved past.
-        A spot found on QUIET_CONFIRM visits in a row needs no other traffic."""
+        A spot found on QUIET_CONFIRM visits needs no other traffic."""
         end=self.recent[-1][0]
         parked={uid for uid,since in self.still.items() if end-since>=PARKED_SECONDS}
-        seen={uid for uid,_ in self.recent[-1][1]}
         # Also tracks no longer in view: a flickering cart leaves its earlier stretch in the history.
-        spots={uid:box for uid,(_,_,box) in self.boxes.items()}
+        spots={uid:b[2] for uid,b in self.boxes.items()}
         before={uid:self.near(self.known or (),box) for uid,box in spots.items()}
         lasting={uid for uid,s in before.items() if s and s[5]>=QUIET_CONFIRM}
         known=lasting|{uid for uid,s in before.items() if s and s[4]>=CONFIRM}
@@ -211,28 +243,30 @@ class Movement:
                 if speed>=STILL:parked.discard(uid)
         # A confirmed vehicle that is still there stays remembered, also through a jam.
         for uid in known:
-            if not self.near(self.spots,spots[uid]):self.spots.append(list(before[uid]))
+            spot=self.near(self.spots,spots[uid])
+            if spot:spot[6]=0
+            else:self.spots.append([*before[uid][:6],0])
         # A shaking box can read as fast, so a vehicle that has not left its place is not traffic.
         moving=sum(speed>=SLOW for row in frames for uid,speed in row if uid not in spots)
         # A confirmed spot needs only some movement. The 20 s rule, and a visit beside traffic, need more.
         beside=moving>=3
-        for uid in spots.keys()&seen:
-            box=spots[uid]
-            # The detector can lose a cart and find it again, so count from the first track that stood here.
-            since=min(self.boxes[u][0] for u in spots if self.near([spots[u]],box))
-            if end-since<REMEMBER_SECONDS:continue
+        for uid,box in spots.items():
+            # The detector can lose a cart and find it again, so take every track that stood here together.
+            stays=[self.boxes[u] for u in spots if self.near([spots[u]],box)]
+            if max(b[3] for b in stays)-min(b[0] for b in stays)<REMEMBER_SECONDS:continue
             # Keep the first box, so every later visit must match it and not a chain of neighbours.
             s=before[uid]
-            traffic,visits=s[4:] if s else (0,0)
+            traffic,visits=s[4:6] if s else (0,0)
             spot=self.near(self.spots,box)
             if not spot:
-                spot=(s[:4] if s else list(box))+[traffic,visits]
+                spot=(s[:4] if s else list(box))+[traffic,visits,0]
                 self.spots.append(spot)
+            spot[6]=0
             # Traffic can start after the spot was noted, so raise the counts, at most by one per visit.
             spot[4]=max(spot[4],min(CONFIRM,traffic+beside))
             spot[5]=max(spot[5],min(QUIET_CONFIRM,visits+1))
         # Over the cap, unconfirmed spots go first.
-        self.spots.sort(key=lambda s:(s[4]>=CONFIRM or s[5]>=QUIET_CONFIRM,s[4],s[5]))
+        self.spots.sort(key=lambda s:(self.confirmed(s),s[4],s[5]))
         del self.spots[:-MAX_SPOTS]
         if beside:return parked|known
         return known if moving else lasting
@@ -240,5 +274,6 @@ class Movement:
     @staticmethod
     def near(spots,box):
         x,y,w,h=box
-        return next((s for s in spots if abs(x-s[0])<=SAME*s[2] and abs(y-s[1])<=SAME*s[3]
-                     and .8*s[2]<=w<=1.25*s[2] and .8*s[3]<=h<=1.25*s[3]),None)
+        return next((s for s in spots if abs(x-s[0])<=max(PRECISION,SAME*s[2]) and abs(y-s[1])<=max(PRECISION,SAME*s[3])
+                     and .8*s[2]<=w+PRECISION and w-PRECISION<=1.25*s[2]
+                     and .8*s[3]<=h+PRECISION and h-PRECISION<=1.25*s[3]),None)

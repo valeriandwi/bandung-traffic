@@ -10,7 +10,7 @@
 <div id="explore">
 <div class="search"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="query" type="search" placeholder="Search streets or cameras" aria-label="Search streets or cameras"><button id="listToggle" title="Browse all cameras">523</button></div>
 <div class="regions"><label for="region">Source</label><select id="region" aria-label="Filter by source">
-<option value="">Bandung Raya · 467</option><option value="Kota Bandung">Pelindung · 380</option><option value="Kabupaten Bandung">Kab. Bandung · 12</option><option value="Bandung Barat">Bandung Barat · 58</option><option value="Kota Cimahi">Cimahi · 17</option>
+<option value="">Bandung Raya · 464</option><option value="Kota Bandung">Pelindung · 377</option><option value="Kabupaten Bandung">Kab. Bandung · 12</option><option value="Bandung Barat">Bandung Barat · 58</option><option value="Kota Cimahi">Cimahi · 17</option>
 </select></div>
 <div class="dropdown" hidden><div class="row"><strong id="found"></strong><button id="done">Close</button></div><div id="filters"><button data-f="all" class="on">All</button><button data-f="saved">Saved</button><button data-f="measured">Measured</button><button data-f="counting">Counting now</button><button data-f="queued">On queue</button><button data-f="failed">Offline</button></div><div id="list"></div><small>500 mapped · 23 directory only</small></div>
 </div>
@@ -75,7 +75,7 @@
 <p id="dailyScope" class="dailyNote"></p>
 <div id="dailyTypes" class="dailyTypes"></div>
 <ol id="dailyRoads" class="dailyRoads"></ol>
-<details><summary>How the estimate works</summary><p>Each camera is analysed in short turns. For every hour, a camera's rate is the vehicles it counted divided by the video seconds it analysed in that hour. An hour the camera missed uses its own average rate scaled by how busy that hour was at the other cameras. The hourly rates add up to the day. Hours when the service was stopped are left out.</p><p>The total adds every measured camera, so a vehicle passing several cameras is counted at each one. A road shows the average per camera on that road. Roads are ranked by their congestion readings, then by vehicles per day.</p></details>
+<details><summary>How the estimate works</summary><p>Each camera is analysed in short turns. For every hour, a camera's rate is the vehicles it counted divided by the video seconds it analysed in that hour. An hour the camera missed uses its own average rate scaled by how busy that hour was at the other cameras. The hourly rates add up to the day. Hours when the service was stopped are left out.</p><p>The total adds every measured camera, so a vehicle passing several cameras is counted at each one. A road shows the average per camera on that road. Roads with at least 10 congestion readings that day are ranked by them, then by vehicles per day. The others follow without a rank.</p></details>
 </div></dialog>
 <script src="maplibre-gl.js"></script><script src="leaflet.js"></script><script src="leaflet.markercluster.js"></script><script src="labels.js"></script><script src="atlas.js"></script><script src="vehicles.js"></script><script src="hls.light.min.js"></script><script src="player.js"></script><script src="app.js"></script><script src="daily.js"></script>
 </body></html>

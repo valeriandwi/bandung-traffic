@@ -13,12 +13,14 @@ Each camera is only analysed in short turns, so a day is estimated hour by hour:
 The city total adds the estimates of all measured cameras, so a vehicle that passes several
 cameras is counted at each of them. A road's figure is the average per camera on that road.
 Roads are ranked by congestion readings, scored moving 0, slow 1, heavy 2 and stopped 3, then by
-vehicles per day. Roads without a congestion reading follow, ordered by vehicles per day.
+vehicles per day. Roads with fewer than MIN_READINGS that day follow without a rank, because one or two
+readings say little about a day, then roads without any, ordered by vehicles per day.
 """
 import re, statistics
 from collections import Counter, defaultdict
 
 MIN_SECONDS = 12
+MIN_READINGS = 10
 SCORE = {'moving': 0, 'slow': 1, 'heavy': 2, 'stopped': 3}
 LEVELS = ['moving', 'slow', 'heavy', 'stopped']
 CLASSES = ['twoWheelers', 'cars', 'trucks', 'buses']
@@ -171,9 +173,9 @@ def _estimate(seconds, tally, readings, cams, links):
             readings=n,
             share={l: round(levels[l] / n * 100) for l in LEVELS} if levels else None,
         ))
-    ranking.sort(key=lambda r: (r['score'] is None, -(r['score'] or 0), -(r['vehicles'] or 0), r['road']))
+    ranking.sort(key=lambda r: (r['readings'] < MIN_READINGS, r['score'] is None, -(r['score'] or 0), -(r['vehicles'] or 0), r['road']))
     for place, road in enumerate(ranking, 1):
-        road['rank'] = place
+        road['rank'] = place if road['readings'] >= MIN_READINGS else None
         road['level'] = LEVELS[min(3, int(road['score'] + .5))] if road['score'] is not None else None
     total = [sum(v[k] for v in per_camera.values()) for k in range(4)]
     return dict(

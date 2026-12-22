@@ -1,7 +1,7 @@
 """Checks for camera-relative movement and queue classification."""
 import unittest
 import numpy as np
-from congestion import Movement,MAX_SPOTS,CONFIRM,QUIET_CONFIRM
+from congestion import Movement,MAX_SPOTS,CONFIRM,QUIET_CONFIRM,MISSES
 from traffic import Counter
 
 class Conditions(unittest.TestCase):
@@ -71,7 +71,7 @@ class Conditions(unittest.TestCase):
         self.assertEqual(r['parked'],0)
         self.assertEqual(r['level'],'heavy')
 
-    def visit(self,still,moving,spots,seconds=12,shake=0,hidden=(),jumps=(),creep=0):
+    def visit(self,still,moving,spots,seconds=12,shake=0,hidden=(),jumps=(),creep=0,lane=.47,sure=.9):
         """One 12 s camera turn. `still` holds (x,seconds) cars that stand at x for that long, then drive off."""
         tracker=Counter([.1,.5,.9,.5])
         m=Movement(spots=spots)
@@ -80,8 +80,8 @@ class Conditions(unittest.TestCase):
         for j in range(int(seconds*5)):
             frame[10:90]=255*(j%2)
             t=j/5
-            cars=[(x+max(0,t-stay)*.1+creep*t+shake*(j%3==0)+.0198*(j in jumps),.52,.08,.1,1,.9) for x,stay in still if not (hidden and hidden[0]<=t<hidden[1])]
-            cars+=[(.15+((t*.1+k*.25)%.7),.47,.08,.1,1,.9) for k in range(moving)]
+            cars=[(x+max(0,t-stay)*.1+creep*t+shake*(j%3==0)+.0198*(j in jumps),.52,.08,.1,1,sure) for x,stay in still if not (hidden and hidden[0]<=t<hidden[1])]
+            cars+=[(.15+((t*.1+k*.25)%.7),lane,.08,.1,1,.9) for k in range(moving)]
             tracker.step(t,cars)
             r=m.step(t,tracker,frame)
             if r:rows.append(r)
@@ -136,11 +136,59 @@ class Conditions(unittest.TestCase):
         self.assertEqual(len(spots),2)
     def test_cart_that_leaves_is_forgotten(self):
         spots=self.remembered()
+        for _ in range(MISSES):
+            self.visit([],3,spots)
+            self.assertEqual(len(spots),2)
         self.visit([],3,spots)
         self.assertEqual(spots,[])
         # Two stopped cars on the old spots count again.
         r=self.visit(self.carts,3,spots)[-1]
         self.assertEqual((r['level'],r['parked']),('heavy',0))
+    def test_cart_the_detector_misses_for_whole_visits(self):
+        spots=self.remembered()
+        for _ in range(2):
+            for _ in range(MISSES):self.visit([],3,spots)
+            later=self.visit(self.carts,3,spots)
+            self.assertEqual(({r['level'] for r in later},later[-1]['parked']),({'moving'},2))
+        # One missed visit does not restart a spot that is still being confirmed.
+        spots=[]
+        for cars in (self.carts,[],self.carts):self.visit(cars,3,spots)
+        self.assertEqual(self.visit(self.carts,3,spots)[-1]['parked'],2)
+    def test_spot_that_vehicles_drive_over_is_a_lane(self):
+        # The queue of two red lights is gone and traffic drives over the places where it stood.
+        for speedup in (1,3):
+            with self.subTest(speedup):
+                spots=self.remembered()
+                tracker=Counter([.1,.5,.9,.5])
+                m=Movement(spots=spots)
+                frame=np.zeros((240,320,3),np.uint8)
+                for j in range(60):
+                    frame[10:90]=255*(j%2)
+                    tracker.step(j/5,[(.15+j/5*.1*speedup%.7,.52,.08,.1,1,.9)])
+                    m.step(j/5,tracker,frame)
+                self.visit([],0,spots)
+                self.assertEqual(spots,[])
+        # Traffic that passes in front of carts that are still there does not free their places.
+        spots=self.remembered()
+        for _ in range(3):self.visit(self.carts,3,spots,lane=.505)
+        self.assertEqual([s[6] for s in spots],[0,0])
+        # Traffic in the next lane says nothing about the cart's place.
+        spots=self.remembered()
+        self.visit([],3,spots,lane=.47)
+        self.assertEqual(len(spots),2)
+    def test_cart_the_detector_is_unsure_about(self):
+        # Too faint to count as traffic, but it stands there all the same.
+        spots=[]
+        for _ in range(2):self.visit(self.carts,3,spots,sure=.2)
+        self.assertEqual(len(spots),2)
+        self.assertEqual(self.visit(self.carts,3,spots)[-1]['parked'],2)
+    def test_small_box_matches_within_detector_precision(self):
+        spot=[[.7,.3,.05,.05,2,2,0]]
+        self.assertTrue(Movement.near(spot,(.7075,.3,.05,.05)))
+        self.assertTrue(Movement.near(spot,(.7,.3,.066,.05)))
+        self.assertFalse(Movement.near(spot,(.712,.3,.05,.05)))
+        # A large box keeps the relative limit, which tells queued cars apart.
+        self.assertFalse(Movement.near([[.5,.5,.2,.2,2,2,0]],(.523,.5,.2,.2)))
     def test_cart_is_remembered_through_a_jam(self):
         spots=self.remembered()
         r=self.visit([(.3,99),(.45,99),(.66,99)],0,spots)[-1]
@@ -151,7 +199,7 @@ class Conditions(unittest.TestCase):
         rows=self.visit(self.carts,1,self.remembered())
         self.assertFalse([r for r in rows if r['level'] in ('heavy','stopped')])
     def test_memory_survives_a_turn_without_video(self):
-        spots=[[.3,.52,.08,.1,2,2]]
+        spots=[[.3,.52,.08,.1,2,2,0]]
         Movement(spots=spots)
         self.assertEqual(len(spots),1)
     def test_memory_is_bounded(self):
@@ -182,17 +230,17 @@ class Conditions(unittest.TestCase):
             shift=(0,.02,-.02)[n%3]
             r=self.visit([(x+shift,99) for x in (.3,.45,.66)],0,spots)[-1]
             self.assertEqual((r['level'],r['parked']),('stopped',0))
-    def test_quiet_count_restarts_after_a_visit_without_the_car(self):
+    def test_quiet_count_restarts_after_two_visits_without_the_car(self):
         scene=[(.3,99),(.45,99),(.66,99)]
         spots=[]
         for _ in range(QUIET_CONFIRM-1):self.visit(scene,0,spots)
-        self.visit([],3,spots)
+        for _ in range(2):self.visit([],3,spots)
         self.assertEqual(spots,[])
         for _ in range(QUIET_CONFIRM):self.assertEqual(self.visit(scene,0,spots)[-1]['level'],'stopped')
     def test_one_visit_counts_once(self):
         spots=[]
         self.visit(self.carts,3,spots,seconds=17)
-        self.assertEqual([s[4:] for s in spots],[[1,1]]*2)
+        self.assertEqual([s[4:] for s in spots],[[1,1,0]]*2)
     def test_different_queue_at_the_same_light(self):
         # A red light longer than a visit beside a moving lane, with other cars waiting each time.
         first=[.3,.45,.66]
@@ -257,10 +305,16 @@ class Conditions(unittest.TestCase):
     def test_queue_and_release(self):
         for rate in (5,6,12):
             results=self.timeline(rate,pause=(5,11))
-            self.assertTrue(any(5<t<=8 and v in ('heavy','stopped') for t,v in results))
-            self.assertTrue(any(8<=t<11 and v=='stopped' for t,v in results))
-            self.assertTrue(any(11<t<=14 and v=='moving' for t,v in results))
+            self.assertTrue(any(5<t<8 and v in ('heavy','stopped') for t,v in results))
+            self.assertTrue(all(v=='heavy' for t,v in results if 10<=t<=12))
+            # Six stopped seconds of sixteen are not a jam.
             self.assertEqual(results[-1][1],'moving')
+
+    def test_last_seconds_do_not_decide_the_visit(self):
+        # The light turns red for the last 3 s of a turn that flowed until then, or green after a long queue.
+        for rate in (5,6,12):
+            self.assertEqual({v for t,v in self.timeline(rate,pause=(13,99)) if t>=8},{'moving'})
+            self.assertIn(self.timeline(rate,pause=(0,13))[-1][1],('heavy','stopped'))
 
     def test_one_second_pause_is_not_a_queue(self):
         results=self.timeline(5,pause=(5,6))
