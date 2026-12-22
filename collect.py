@@ -15,8 +15,8 @@ def collect(folder,retry=False,ids=None):
         video=folder/f'{i}.ts'
         if meta.exists() and (video.exists() or not retry):return
         status={'index':i,'id':c['id'],'time':t.stamp()}
-        if c.get('external'):
-            status['status']='Provider player only'
+        if c.get('external') or c.get('skip'):
+            status['status']='Skipped' if c.get('skip') else 'Provider player only'
         else:
             with lock:
                 time.sleep(max(0,.36-(time.monotonic()-last)))

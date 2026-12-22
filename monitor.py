@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 import traffic as t
 import live
 from fleet import fingerprint,load,save
-DIRECT=[i for i,c in enumerate(t.CAM) if not c.get('external')]
+DIRECT=live.direct(t.CAM)
 DIGEST=fingerprint(t.CAM)
 STOP=threading.Event()
 COLUMNS='a2w acar atruck abus b2w bcar btruck bbus'.split()

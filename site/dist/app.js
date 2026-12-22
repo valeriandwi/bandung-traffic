@@ -244,7 +244,7 @@ async function start(){
   if(!Array.isArray(links))roadLinks=links;
  }catch{}
  const camera=new URLSearchParams(location.search).get('camera');
- const open=camera!==null&&/^\d+$/.test(camera)&&!!cams[Number(camera)];
+ const open=camera!==null&&/^\d+$/.test(camera)&&!!cams[Number(camera)]&&!cams[Number(camera)].skip;
  if(open)id=Number(camera);
  hide('#overview',open);hide('#cameraDetail',!open);
  updateRegionCount();render();setPanel(true);initMap();refreshStatus();

@@ -32,7 +32,7 @@ def receive(folder,env):
                 if obj.get('directory')!=digest or abs(time.time()-obj.get('time',0))>30:continue
                 for k,v in obj.get('states',{}).items():
                     i=int(k)
-                    if not 0<=i<len(env['CAM']):continue
+                    if not 0<=i<len(env['CAM']) or env['CAM'][i].get('skip'):continue
                     counts=v.get('counts')
                     if counts is not None and (len(counts)!=8 or not all(type(n)==int and n>=0 for n in counts)):continue
                     incoming[i]=dict(v,mode='fleet')
@@ -47,13 +47,14 @@ def receive(folder,env):
 
 def main():
     import traffic as t
+    import live
     p=argparse.ArgumentParser()
     p.add_argument('folder',type=Path)
     p.add_argument('--group',required=True,type=int,help='Zero-based group number')
     p.add_argument('--size',type=int,default=2,choices=range(1,9))
     p.add_argument('--plan',action='store_true',help='Print assignments without opening any streams')
     a=p.parse_args()
-    channels=[i for i,cam in enumerate(t.CAM) if not cam.get("external")]
+    channels=live.direct(t.CAM)
     if a.group<0 or a.group*a.size>=len(channels):p.error('Group outside camera directory')
     ids=channels[a.group*a.size:(a.group+1)*a.size]
     print('Total groups', math.ceil(len(channels)/a.size),flush=True)

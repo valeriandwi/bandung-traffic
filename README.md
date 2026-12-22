@@ -6,7 +6,7 @@ Bandung Traffic Atlas watches the public traffic CCTV cameras of Bandung Raya, I
 
 ## What it does
 
-- **Covers the whole directory in turns.** 523 cameras are listed, and the 506 with a direct HLS stream are screened in a fixed ring. Each turn analyses at least 12 seconds of video, so every reachable camera gets a fresh reading once per pass.
+- **Covers the whole directory in turns.** 470 cameras are listed, and the 453 with a direct HLS stream are screened in a fixed ring. Each turn analyses at least 12 seconds of video, so every reachable camera gets a fresh reading once per pass.
 - **Opens on the camera dashboard.** Measured, Counting now and On queue open filtered camera lists. The crossed-out camera icon stays visible through retries until video returns.
 - **Adapts to dark scenes at night.** Dim cameras get extra shadow detail and active feeds can check vehicles more often. The congestion estimator requires repeated vehicle detections for stopped traffic.
 - **Shows live video on demand.** Select a linked street, camera marker or search result to open a muted player. Each viewer chooses independently. Only the scheduled rotation runs detection. The last reading and live video can represent different moments.

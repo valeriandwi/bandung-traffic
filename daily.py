@@ -31,6 +31,10 @@ def road_name(index, cam, links):
     if ' - ' in title: title = title.split(' - ', 1)[1]
     return title.title() or f'Camera {index}'
 
+def known(cams, camera):
+    """A saved row counts only for a camera that is still listed and not marked skip (its saved rows stay in the database)."""
+    return 0 <= camera < len(cams) and not cams[camera].get('skip')
+
 def init(con):
     """Index the local date as stored, without converting a WIB timestamp to UTC."""
     con.execute("CREATE INDEX IF NOT EXISTS counts_day ON counts(substr(processed_wib,1,10))")
@@ -102,7 +106,7 @@ def report(con, day, cams, links, *, today=None):
             available.append(value)
         elif kind == 'selected':
             day = value
-        elif 0 <= camera < len(cams):
+        elif known(cams, camera):
             if kind == 'counts':
                 key = camera, int(value)
                 seconds[key] = amount
@@ -120,13 +124,13 @@ def estimate(counts, roads, cams, links):
     seconds = defaultdict(float)
     tally = defaultdict(lambda: [0] * 4)
     for stamp, camera, secs, *values in counts:
-        if not secs or secs <= 0 or not 0 <= camera < len(cams): continue
+        if not secs or secs <= 0 or not known(cams, camera): continue
         hour = int(stamp[11:13])
         seconds[camera, hour] += secs
         for k in range(4): tally[camera, hour][k] += (values[k] or 0) + (values[k + 4] or 0)
     readings = defaultdict(Counter)
     for _, camera, level in roads:
-        if level in SCORE and 0 <= camera < len(cams): readings[camera][level] += 1
+        if level in SCORE and known(cams, camera): readings[camera][level] += 1
     return _estimate(seconds, tally, readings, cams, links)
 
 
