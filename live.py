@@ -16,7 +16,7 @@ TURN_LIMIT=60
 HOLD=3600
 
 def direct(cams):
-    # "skip" marks a camera that is not a street (parks). Its position stays in cameras.json so every other index keeps its meaning.
+    # "skip" marks a camera that does not show a street (parks, a parking lot, a driveway). Its position stays in cameras.json so every other index keeps its meaning.
     return [i for i,c in enumerate(cams) if not c.get('external') and not c.get('skip')]
 
 # Each slot follows one feed in real time. Measured with slot_bench.py on 720p 25 fps H.264 with
