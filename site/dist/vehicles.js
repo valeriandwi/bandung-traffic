@@ -528,7 +528,7 @@ const Vehicles=(()=>{
    if(moved)return;
    moved=requestAnimationFrame(()=>{
     moved=0;
-    if(!on||!tip)return;
+    if(!on||!tip||hovered!==null)return;
     const hit=drawn.length&&nearest(e);
     if(hit){map.getCanvas().style.cursor='pointer';tip.setLngLat(e.lngLat).setText(describe(hit)).addTo(map);hover=true}
     else if(hover){hover=false;map.getCanvas().style.cursor='';tip.remove()}

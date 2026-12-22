@@ -69,11 +69,11 @@ function center(i=id){
 }
 function refreshMap(){
  updateRoads();Vehicles.refresh();scheduleTags();
- if(flat){markers.clearLayers();cams.forEach((c,i)=>{
+ if(flat){markers.clearLayers();if(!hoverFrom)setHover(null);cams.forEach((c,i)=>{
   if(!mapped(i)||!inRegion(i))return;
   const icon=offline(i)?L.divIcon({className:'',html:'<img class="pin offlinePin '+(id===i?'chosen':'')+'" src="'+OFFLINE_ICON+'" width="20" height="20" alt="">',iconSize:[20,20]})
    :L.divIcon({className:'',html:'<div class="pin '+(id===i?'chosen':'')+'" style="width:16px;height:16px;background:'+color(i)+(faded(i)?';opacity:.5;filter:blur(1px)':'')+'"></div>',iconSize:[16,16]});
-  markers.addLayer(L.marker(at(i).reverse(),{icon,title:c.cctv_name+' · '+(hoverText(i)||trafficAt(i).note)}).on('click',()=>choose(i)))
+  markers.addLayer(L.marker(at(i).reverse(),{icon,title:c.cctv_name+' · '+(hoverText(i)||trafficAt(i).note)}).on('click',()=>choose(i)).on('mouseover',()=>setHover(i)).on('mouseout',()=>setHover(null)))
  });return}
  if(!ready)return;
  map.getSource('cams').setData(points());
@@ -144,9 +144,10 @@ function initMap(){
  const ids=f.map(a=>a.properties.i);choose(ids[(ids.indexOf(id)+1)%ids.length])
  });
  tip=new maplibregl.Popup({closeButton:false,closeOnClick:false,offset:15});
+ let hoverLayer;
  for(const layer of ['markers','offline-markers']){
- map.on('mousemove',layer,e=>{map.getCanvas().style.cursor='pointer';let i=e.features[0].properties.i;const c=roadMode&&condition(i);tip.setLngLat(at(i)).setText(title(i)+' · '+(hoverText(i)||(c?c.text+' · '+roadWhen(c):trafficAt(i).note))).addTo(map)});
- map.on('mouseleave',layer,()=>{map.getCanvas().style.cursor='';tip.remove()});
+ map.on('mousemove',layer,e=>{map.getCanvas().style.cursor='pointer';let i=e.features[0].properties.i;hoverLayer=layer;if(tagsOn){tip.remove();setHover(i);return}const c=roadMode&&condition(i);tip.setLngLat(at(i)).setText(title(i)+' · '+(hoverText(i)||(c?c.text+' · '+roadWhen(c):trafficAt(i).note))).addTo(map)});
+ map.on('mouseleave',layer,()=>{map.getCanvas().style.cursor='';tip.remove();if(hoverLayer===layer)setHover(null)});
  }
  center(id)
  });
@@ -160,97 +161,101 @@ function scheduleTags(){
  if((!ready&&!flat)||pendingTags)return;
  pendingTags=requestAnimationFrame(()=>{pendingTags=0;paintTags()})
 }
+// The hovered camera shows its full card. `from` is the label box under the pointer, relative to the dot.
+let hovered=null,hoverFrom=null;
+const tagBoxes=new Map();
+function setHover(i,from=null){
+ if(i===hovered)return;
+ hovered=i;hoverFrom=from;
+ if(i!==null)tip?.remove();
+ scheduleTags()
+}
+const ruler=document.createElement('canvas').getContext('2d');
+function textWidth(value,font){
+ ruler.font=font+' Manrope, system-ui, sans-serif';
+ return ruler.measureText(value).width
+}
 function paintTags(){
  const layer=$('#mapTags'),box=$('#map').getBoundingClientRect();
  if(!tagsOn){layer.replaceChildren();return}
  layer.style.width=box.width+'px';layer.style.height=box.height+'px';
- const overlaps=(a,b)=>a.l<b.r&&a.r>b.l&&a.t<b.b&&a.b>b.t;
- const occupied=['.nav','#explore','.key','aside','#notice'].map(sel=>$(sel)).filter(el=>el&&!el.hidden).map(el=>{
-  const r=el.getBoundingClientRect();return {l:r.left-box.left-4,r:r.right-box.left+4,t:r.top-box.top-4,b:r.bottom-box.top+4}
+ const panels=['header','.nav','#explore','.key','aside','#notice'].map(sel=>$(sel)).filter(el=>el&&!el.hidden).map(el=>{
+  const r=el.getBoundingClientRect();return {l:r.left-box.left,r:r.right-box.left,t:r.top-box.top,b:r.bottom-box.top}
  });
  const items=[];
  for(let i=0;i<cams.length;i++){
   if(!mapped(i)||!inRegion(i))continue;
-  if(offline(i)&&i!==id)continue;
+  const selected=i===id,card=selected||i===hovered,off=offline(i);
+  if(off&&!card)continue;
   const row=reading(i),m=trafficAt(i,row),road=roadMode&&condition(i);
-  if(roadMode){
-   m.rate=null;
-   m.road=road?road.text:'';
-   m.held=road?road.held:m.held;
-   m.color=road?road.color:'#abb3b8';
-   if(road&&road.held)m.age=ago(road.age);
-   if(road)m.note=(road.segment?.name||'Camera')+' · '+road.text+' · '+roadWhen(road);
-  }
-  if(i!==id&&!m.road&&m.rate===null)continue;
+  if(!card&&!road&&!m.usable)continue;
   const pt=flat?flat.latLngToContainerPoint(at(i).reverse()):map.project(at(i));
   if(pt.x<0||pt.x>box.width||pt.y<0||pt.y>box.height)continue;
-  if(offline(i)){m.rate=null;m.held=false;m.color='#c2c6ca'}
-  const rank=i===id?Infinity:road?.observed??row.sourceTime;
-  items.push({i,m,x:Math.round(pt.x),y:Math.round(pt.y),rank})
+  const flow=m.rate===null?'':m.rate+'/min',observed=(road?road.observed:row.sourceTime)||0;
+  const status=off?'Offline':road?road.text:roadMode?'No estimate':flow||(m.usable?'Sampling':'No data');
+  const name=streetName(i),rate=card&&!off&&flow!==status?flow:'';
+  const age=card&&!off&&observed?ago(currentTime()-observed)+' ago':'';
+  const w=Math.ceil(card
+   ?Math.min(238,Math.max(108,24+Math.max(textWidth(name,'750 14px'),textWidth(status,'800 13px')+textWidth(rate+age,'650 12px')+(rate?5:0)+(age?21:0))))
+   :Math.min(200,46+textWidth(name+status,'500 13px')));
+  items.push({i,x:pt.x,y:pt.y,w,h:card?52:26,gap:selected?24:12,from:i===hovered?hoverFrom:null,
+   focus:i===hovered?2:selected?1:0,priority:Labels.priority(road&&road.level,m.rate),observed,
+   card,selected,name,status,rate,age,held:!off&&(road?road.held:m.held),
+   tone:off?'#c2c6ca':road?road.color:roadMode?'#abb3b8':m.color,
+   caption:[name,title(i),hoverText(i)||(road?road.text+' · '+roadWhen(road):m.note)].join(' · ')})
  }
- items.sort((a,b)=>b.rank-a.rank);
  const old=new Map([...layer.children].map(b=>[Number(b.dataset.i),b]));
- const small=mobile(),max=small?10:38;
- const streets=new Set(),overview=(flat||map).getZoom()<16;
- let drawn=0;
- for(const {i,m,x,y} of items){
-  if(drawn>=max)break;
-  const selected=i===id;
-  const rate=m.road||(m.rate===null?'':m.rate+'/min');
-  const label=selected&&offline(i)?'Offline':selected&&!rate?(roadMode?'No estimate':m.usable?'Sampling':'No data'):'';
-  const street=streetName(i);
-  if(overview&&!selected&&streets.has(street))continue;
-  const age=m.held&&rate?m.age+' ago':'';
-  const h=52,w=Math.min(small?185:238,Math.max(108,street.length*8+24,(rate||label).length*9+(age?age.length*7+23:0)+23));
-  const gap=selected?24:13;
-  const options=[[x-w/2,y-h-gap],[x-w/2,y+gap],[x+gap,y-h/2],[x-w-gap,y-h/2]];
-  let pos;
-  for(const [l,t] of options){
-   const b={l:l-3,t:t-3,r:l+w+3,b:t+h+3};
-   if(b.l>=2&&b.r<box.width-2&&b.t>=2&&b.b<box.height-2&&!occupied.some(a=>overlaps(a,b))){
-    pos={l,t};occupied.push(b);break
-   }
-  }
-  if(!pos)continue;
-  streets.add(street);
+ tagBoxes.clear();
+ for(const p of Labels.place(items,panels,box.width,box.height)){
+  const {i}=p;
+  tagBoxes.set(i,{l:p.l-p.x,t:p.t-p.y,w:p.w,h:p.h});
   let el=old.get(i);
   if(!el){
    el=document.createElement('button');el.dataset.i=i;
    el.onclick=()=>choose(i);
+   el.onmouseenter=()=>setHover(i,tagBoxes.get(i));
+   el.onmouseleave=()=>{if(hovered===i)setHover(null)};
    layer.append(el)
   }
   old.delete(i);
-  el.className='mapTag'+(selected?' selected':'')+(m.held?' held':'');
-  el.style.setProperty('--tone',m.color);
-  el.style.width=w+'px';
-  el.style.transform='translate('+Math.round(pos.l)+'px,'+Math.round(pos.t)+'px)';
-  el.style.left='0';el.style.top='0';
-  const caption=[street,title(i),hoverText(i)||m.note].join(' · ');
-  if(el.title!==caption){
-   el.title=caption;el.setAttribute('aria-label',caption)
-  }
-  const content=[street,rate||label,age].join('|');
+  el.className='mapTag'+(p.card?' card':'')+(p.selected?' selected':'')+(i===hovered?' hovered':'')+(p.held?' held':'');
+  el.style.setProperty('--tone',p.tone);
+  el.style.width=p.w+'px';
+  el.style.transform='translate('+p.l+'px,'+p.t+'px)';
+  if(el.getAttribute('aria-label')!==p.caption)el.setAttribute('aria-label',p.caption);
+  const content=[p.card,p.name,p.status,p.rate,p.age].join('|');
   if(el.dataset.content!==content){
    el.dataset.content=content;
-   const name=document.createElement('span'),info=document.createElement('span'),value=document.createElement('b');
-   name.className='tagStreet';name.textContent=street;
-   info.className='tagInfo';value.textContent=rate||label;info.append(value);
-   if(age){
-    const clock=document.createElement('i');
-    clock.className='clockIcon';clock.setAttribute('aria-hidden','true');
-    info.append(clock,age)
+   const name=document.createElement('span'),status=document.createElement('b');
+   name.className='tagStreet';name.textContent=p.name;status.textContent=p.status;
+   if(p.card){
+    const info=document.createElement('span');
+    info.className='tagInfo';info.append(status);
+    if(p.rate){const rate=document.createElement('span');rate.textContent=p.rate;info.append(rate)}
+    if(p.age){
+     const clock=document.createElement('i');
+     clock.className='clockIcon';clock.setAttribute('aria-hidden','true');
+     info.append(clock,p.age)
+    }
+    el.replaceChildren(name,info)
+   }else{
+    const dot=document.createElement('i');dot.className='tagDot';
+    el.replaceChildren(dot,name,status)
    }
-   el.replaceChildren(name,info)
   }
-  drawn++;
  }
- old.forEach(b=>b.remove())
+ old.forEach((b,i)=>{
+  b.remove();
+  // A removed label gets no mouseleave.
+  if(hoverFrom&&i===hovered)hovered=hoverFrom=null
+ })
 }
 $('#tagToggle').onclick=()=>{
  tagsOn=!tagsOn;
  $('#tagToggle').setAttribute('aria-pressed',String(tagsOn));
  $('#tagToggle').textContent=tagsOn?'Labels on':'Labels off';
  if(ready&&map.getLayer('street-names'))map.setLayoutProperty('street-names','visibility',tagsOn?'visible':'none');
+ setHover(null);
  if(!tagsOn)$('#mapTags').replaceChildren();
  else scheduleTags()
 };
