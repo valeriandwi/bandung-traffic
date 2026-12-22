@@ -15,8 +15,10 @@ MAX_SPOTS=8
 # Same spot: centre within this share of the box size, width and height within 0.8 to 1.25 times.
 # Carts on camera 316 moved at most .06 between visits; queued cars on 120 and 218 came no closer than .18.
 SAME=.1
-# A detector box shakes, so only speeds above this count as movement for a spot.
+# A detector box shakes, so one fast frame is not movement. A track starts a spot below JITTER speed and
+# gives it up only when its centre leaves the median box by more than LEAVE of the box size.
 JITTER=.3
+LEAVE=.25
 STILL=.16
 SLOW=.45
 FAST_WINDOW=3.2
@@ -41,7 +43,7 @@ class Movement:
         self.reset_at=-1
         # Start of each stationary stretch, indexed by the local track number.
         self.still={}
-        # Since when each track has not really moved, and its recent boxes; their median is the track's spot.
+        # [since, recent boxes, median box] of each track that has not left its place.
         self.boxes={}
 
     def step(self,now,counter,frame):
@@ -70,7 +72,6 @@ class Movement:
             if trace and (now-trace[-1][0]>.46 or trace[-1][0]<self.reset_at):
                 trace.clear()
                 self.still.pop(uid,None)
-                self.boxes.pop(uid,None)
             trace.append((now,a['p'],a['w'],a['h']))
             while len(trace)>1 and now-trace[1][0]>=.7:trace.popleft()
             then,p,w,h=trace[0]
@@ -107,8 +108,7 @@ class Movement:
             if now-then<.48 and speed<SLOW:continue
             if speed<6:
                 speeds.append((uid,speed))
-                if speed>=JITTER:self.boxes.pop(uid,None)
-                else:self.boxes.setdefault(uid,(then,deque(maxlen=50)))[1].append((a['p'][0],a['p'][1],a['w'],a['h']))
+                self.place(uid,then,speed,(a['p'][0],a['p'][1],a['w'],a['h']))
                 if speed>=STILL:self.still.pop(uid,None)
                 else:self.still.setdefault(uid,then)
         self.recent.append((now,speeds))
@@ -117,6 +117,19 @@ class Movement:
             self.last_score=now
             self.estimate=self.score()
         return self.estimate
+
+    def place(self,uid,since,speed,box):
+        stay=self.boxes.get(uid)
+        if stay:
+            x,y,w,h=stay[2]
+            if abs(box[0]-x)>LEAVE*w or abs(box[1]-y)>LEAVE*h:
+                del self.boxes[uid]
+                stay=None
+        if not stay:
+            if speed>=JITTER:return
+            stay=self.boxes[uid]=[since,deque(maxlen=50),None]
+        stay[1].append(box)
+        stay[2]=[sorted(v)[len(v)//2] for v in zip(*stay[1])]
 
     def score(self):
         if not self.recent:return
@@ -184,24 +197,23 @@ class Movement:
         parked={uid for uid,since in self.still.items() if end-since>=PARKED_SECONDS}
         seen={uid for uid,_ in self.recent[-1][1]}
         # Also tracks no longer in view: a flickering cart leaves its earlier stretch in the history.
-        spots={uid:[sorted(v)[len(v)//2] for v in zip(*boxes)] for uid,(_,boxes) in self.boxes.items()}
+        spots={uid:box for uid,(_,_,box) in self.boxes.items()}
         before={uid:self.near(self.known or (),box) for uid,box in spots.items()}
         known={uid for uid,s in before.items() if s and s[4]>=CONFIRM}
-        stood=set(spots)
         for row in frames:
             for uid,speed in row:
                 if speed>=STILL:parked.discard(uid)
-                if speed>=JITTER:known.discard(uid);stood.discard(uid)
         # A confirmed vehicle that is still there stays remembered, also through a jam.
         for uid in known:
             if not self.near(self.spots,spots[uid]):self.spots.append(before[uid])
-        moving=sum(speed>=SLOW for row in frames for _,speed in row)
+        # A shaking box can read as fast, so a vehicle that has not left its place is not traffic.
+        moving=sum(speed>=SLOW for row in frames for uid,speed in row if uid not in spots)
         # A confirmed spot needs only some movement. Remembering, and the 20 s rule, need more.
         if moving<3:return known if moving else set()
-        for uid in stood&seen:
+        for uid in spots.keys()&seen:
             box=spots[uid]
             # The detector can lose a cart and find it again, so count from the first track that stood here.
-            since=min(self.boxes[u][0] for u in stood if self.near([spots[u]],box))
+            since=min(self.boxes[u][0] for u in spots if self.near([spots[u]],box))
             if end-since<REMEMBER_SECONDS or self.near(self.spots,box):continue
             # Keep the first box, so every later visit must match it and not a chain of neighbours.
             s=before[uid]

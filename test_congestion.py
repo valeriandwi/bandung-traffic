@@ -71,7 +71,7 @@ class Conditions(unittest.TestCase):
         self.assertEqual(r['parked'],0)
         self.assertEqual(r['level'],'heavy')
 
-    def visit(self,still,moving,spots,seconds=12,shake=0,hidden=()):
+    def visit(self,still,moving,spots,seconds=12,shake=0,hidden=(),jumps=(),creep=0):
         """One 12 s camera turn. `still` holds (x,seconds) cars that stand at x for that long, then drive off."""
         tracker=Counter([.1,.5,.9,.5])
         m=Movement(spots=spots)
@@ -80,7 +80,7 @@ class Conditions(unittest.TestCase):
         for j in range(int(seconds*5)):
             frame[10:90]=255*(j%2)
             t=j/5
-            cars=[(x+max(0,t-stay)*.1+shake*(j%3==0),.52,.08,.1,1,.9) for x,stay in still if not (hidden and hidden[0]<=t<hidden[1])]
+            cars=[(x+max(0,t-stay)*.1+creep*t+shake*(j%3==0)+.0198*(j in jumps),.52,.08,.1,1,.9) for x,stay in still if not (hidden and hidden[0]<=t<hidden[1])]
             cars+=[(.15+((t*.1+k*.25)%.7),.47,.08,.1,1,.9) for k in range(moving)]
             tracker.step(t,cars)
             r=m.step(t,tracker,frame)
@@ -108,6 +108,20 @@ class Conditions(unittest.TestCase):
                 later=self.visit(self.carts,3,self.remembered(),shake=shake)
                 self.assertEqual({r['level'] for r in later},{'moving'})
                 self.assertEqual(later[-1]['parked'],2)
+    def test_cart_with_shaky_frames_stays_left_out(self):
+        spots=self.remembered()
+        # A frame or two where the box jumps a quarter of its width reads as fast, but the cart has not left.
+        for jumps in ((30,),(20,45)):
+            with self.subTest(jumps):
+                later=self.visit(self.carts,3,spots,jumps=jumps)
+                self.assertEqual({r['level'] for r in later},{'moving'})
+                self.assertEqual((later[-1]['parked'],len(spots)),(2,2))
+    def test_creeping_queue_is_not_remembered(self):
+        spots=[]
+        # Two queued cars roll forward a tenth of their width each second, slow enough to read as stopped.
+        r=self.visit(self.carts,3,spots,creep=.008)[-1]
+        self.assertEqual((r['level'],r['parked']),('heavy',0))
+        self.assertEqual(spots,[])
     def test_cart_the_detector_loses(self):
         # Lost for the end of a visit: what was seen of it earlier must not count either.
         later=self.visit(self.carts,3,self.remembered(),hidden=(8,12))
@@ -115,6 +129,10 @@ class Conditions(unittest.TestCase):
         # Lost in the middle, so it returns as a new track: it is still remembered.
         spots=[]
         self.visit(self.carts,3,spots,hidden=(5,7))
+        self.assertEqual(len(spots),2)
+        # Missed for two frames late in a visit, so the same track returns: what was seen before still counts.
+        spots=[]
+        self.visit(self.carts,3,spots,hidden=(9,9.4))
         self.assertEqual(len(spots),2)
     def test_cart_that_leaves_is_forgotten(self):
         spots=self.remembered()
