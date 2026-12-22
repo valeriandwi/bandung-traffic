@@ -6,8 +6,8 @@ import live,traffic as t
 class AllFeeds(unittest.TestCase):
     def test_views_without_a_road_are_never_scheduled(self):
         parks=[i for i,c in enumerate(t.CAM) if c.get('skip')]
-        # 4 and 5 show a driveway and building steps, 92 a parking lot. The rest are parks.
-        self.assertEqual(parks,[4,5,92,303,*range(369,398),*range(413,436)])
+        # 4 and 5 show a driveway and building steps, 39 a market alley, 92 and 151 parking lots, and a leaf covers 247. The rest are parks.
+        self.assertEqual(parks,[4,5,39,92,151,247,303,*range(369,398),*range(413,436)])
         self.assertFalse(set(parks)&set(live.direct(t.CAM)))
         self.assertFalse(set(parks)&set(t.direct_ids))
         # Jalan Tamansari, Taman Pramuka and Taman Sumbersari show roads: their cameras stay (303 is a dead feed).
@@ -35,7 +35,7 @@ class AllFeeds(unittest.TestCase):
                 t.history=old;t.state.clear();t.state.update(saved)
 
     def test_default_coverage(self):
-        self.assertEqual(len(live.direct(t.CAM)),450)
+        self.assertEqual(len(live.direct(t.CAM)),447)
         self.assertGreater(live.capacity(506),1)
         self.assertEqual(live.capacity(506,0),0)
         self.assertEqual(live.capacity(506,505),505)
