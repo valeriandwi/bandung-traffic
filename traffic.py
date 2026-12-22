@@ -510,6 +510,9 @@ def process(i,mode,model,external=None,sink=None):
     for wait in segments(i,mode,model,external,sink):
         if wait:time.sleep(wait)
 
+# Where each camera showed vehicles standing still through a whole turn, kept between visits.
+SPOTS={}
+
 def segments(i,mode,model,external=None,sink=None):
     profile,gate=profile_for(i)
     def wanted():
@@ -524,7 +527,7 @@ def segments(i,mode,model,external=None,sink=None):
         and BACKGROUND_RATE==5 and getattr(model,'profile',None)=='fast') else None
     if rotation is None:check_bikes=verifier
     tracker=Antapani(getattr(model,'profile','original')) if calibrated else learner(i,gate) if learning else Counter(gate or DEFAULT,rotation=rotation)
-    motion=congestion.Movement()
+    motion=congestion.Movement(spots=SPOTS.setdefault(i,[]))
     window=live.Window()
     candidate=None
     last_fit=0
@@ -545,7 +548,7 @@ def segments(i,mode,model,external=None,sink=None):
                 elapsed=0.
                 last_fit=0
             window=live.Window(tracker.counts)
-            motion=congestion.Movement()
+            motion=congestion.Movement(spots=SPOTS.setdefault(i,[]))
             tracker.clear()
         changed=time.monotonic()
         last=seq
