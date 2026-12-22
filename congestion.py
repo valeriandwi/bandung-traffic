@@ -12,6 +12,10 @@ PARKED_SECONDS=20
 REMEMBER_SECONDS=10
 CONFIRM=2
 MAX_SPOTS=8
+# On an empty road nothing moves past, so parked cars and a road sign read as a "truck" never confirm that way.
+# A box found at the same spot on QUIET_CONFIRM visits in a row, about 25 minutes, is left out without traffic too.
+# Fewer visits would also catch the front car of a queue that happens to stop on the same spot at every red light.
+QUIET_CONFIRM=4
 # Same spot: centre within this share of the box size, width and height within 0.8 to 1.25 times.
 # Carts on camera 316 moved at most .06 between visits; queued cars on 120 and 218 came no closer than .18.
 SAME=.1
@@ -29,7 +33,7 @@ HISTORY=18
 class Movement:
     def __init__(self,night=False,spots=None):
         self.night=night
-        # [x,y,w,h,visits] of vehicles that stood still on earlier visits, kept by the caller per camera.
+        # [x,y,w,h,visits beside traffic,visits in a row] of vehicles that stood still on earlier visits, kept by the caller per camera.
         # On the first frame `spots` is rewritten to hold only those found again this visit plus new ones, so a vehicle that left is forgotten.
         # shortcut: continuous modes (monitor, fleet) never start a new Movement, so a gone cart lingers until the next gap; upgrade if that shows.
         self.spots=[] if spots is None else spots
@@ -192,36 +196,46 @@ class Movement:
                     stopped=round(stopped*100),queued=round(queue*100),parked=parked)
 
     def parked(self,frames):
-        """Tracks that stood still for PARKED_SECONDS, or sit on a confirmed spot, while other vehicles moved past."""
+        """Tracks that stood still for PARKED_SECONDS, or sit on a confirmed spot, while other vehicles moved past.
+        A spot found on QUIET_CONFIRM visits in a row needs no other traffic."""
         end=self.recent[-1][0]
         parked={uid for uid,since in self.still.items() if end-since>=PARKED_SECONDS}
         seen={uid for uid,_ in self.recent[-1][1]}
         # Also tracks no longer in view: a flickering cart leaves its earlier stretch in the history.
         spots={uid:box for uid,(_,_,box) in self.boxes.items()}
         before={uid:self.near(self.known or (),box) for uid,box in spots.items()}
-        known={uid for uid,s in before.items() if s and s[4]>=CONFIRM}
+        lasting={uid for uid,s in before.items() if s and s[5]>=QUIET_CONFIRM}
+        known=lasting|{uid for uid,s in before.items() if s and s[4]>=CONFIRM}
         for row in frames:
             for uid,speed in row:
                 if speed>=STILL:parked.discard(uid)
         # A confirmed vehicle that is still there stays remembered, also through a jam.
         for uid in known:
-            if not self.near(self.spots,spots[uid]):self.spots.append(before[uid])
+            if not self.near(self.spots,spots[uid]):self.spots.append(list(before[uid]))
         # A shaking box can read as fast, so a vehicle that has not left its place is not traffic.
         moving=sum(speed>=SLOW for row in frames for uid,speed in row if uid not in spots)
-        # A confirmed spot needs only some movement. Remembering, and the 20 s rule, need more.
-        if moving<3:return known if moving else set()
+        # A confirmed spot needs only some movement. The 20 s rule, and a visit beside traffic, need more.
+        beside=moving>=3
         for uid in spots.keys()&seen:
             box=spots[uid]
             # The detector can lose a cart and find it again, so count from the first track that stood here.
             since=min(self.boxes[u][0] for u in spots if self.near([spots[u]],box))
-            if end-since<REMEMBER_SECONDS or self.near(self.spots,box):continue
+            if end-since<REMEMBER_SECONDS:continue
             # Keep the first box, so every later visit must match it and not a chain of neighbours.
             s=before[uid]
-            self.spots.append(s[:4]+[CONFIRM] if s else box+[1])
+            traffic,visits=s[4:] if s else (0,0)
+            spot=self.near(self.spots,box)
+            if not spot:
+                spot=(s[:4] if s else list(box))+[traffic,visits]
+                self.spots.append(spot)
+            # Traffic can start after the spot was noted, so raise the counts, at most by one per visit.
+            spot[4]=max(spot[4],min(CONFIRM,traffic+beside))
+            spot[5]=max(spot[5],min(QUIET_CONFIRM,visits+1))
         # Over the cap, unconfirmed spots go first.
-        self.spots.sort(key=lambda s:s[4])
+        self.spots.sort(key=lambda s:(s[4]>=CONFIRM or s[5]>=QUIET_CONFIRM,s[4],s[5]))
         del self.spots[:-MAX_SPOTS]
-        return parked|known
+        if beside:return parked|known
+        return known if moving else lasting
 
     @staticmethod
     def near(spots,box):

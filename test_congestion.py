@@ -1,7 +1,7 @@
 """Checks for camera-relative movement and queue classification."""
 import unittest
 import numpy as np
-from congestion import Movement,MAX_SPOTS
+from congestion import Movement,MAX_SPOTS,CONFIRM,QUIET_CONFIRM
 from traffic import Counter
 
 class Conditions(unittest.TestCase):
@@ -151,7 +151,7 @@ class Conditions(unittest.TestCase):
         rows=self.visit(self.carts,1,self.remembered())
         self.assertFalse([r for r in rows if r['level'] in ('heavy','stopped')])
     def test_memory_survives_a_turn_without_video(self):
-        spots=[[.3,.52,.08,.1,2]]
+        spots=[[.3,.52,.08,.1,2,2]]
         Movement(spots=spots)
         self.assertEqual(len(spots),1)
     def test_memory_is_bounded(self):
@@ -162,7 +162,37 @@ class Conditions(unittest.TestCase):
         for _ in range(2):
             r=self.visit([(.3,99),(.45,99),(.66,99)],0,spots)[-1]
             self.assertEqual((r['level'],r['parked']),('stopped',0))
+        self.assertFalse([s for s in spots if s[4]>=CONFIRM or s[5]>=QUIET_CONFIRM])
+    def test_still_objects_on_an_empty_road(self):
+        # Parked cars and a road sign read as a truck, with nothing driving past to show they are not a queue.
+        scene=[(.3,99),(.45,99),(.66,99)]
+        spots=[]
+        for _ in range(QUIET_CONFIRM):
+            self.assertEqual(self.visit(scene,0,spots)[-1]['level'],'stopped')
+        for _ in range(2):self.assertEqual(self.visit(scene,0,spots),[])
+        # Real traffic beside them is still read, and so is a real queue.
+        self.assertEqual(self.visit(scene,3,spots)[-1]['level'],'moving')
+        queue=scene+[(.2,99),(.55,99),(.77,99)]
+        r=self.visit(queue,0,spots)[-1]
+        self.assertEqual((r['level'],r['parked']),('stopped',3))
+    def test_queue_at_a_red_light_never_becomes_parked(self):
+        # Every visit meets a red light with nothing moving, and other cars wait at other places.
+        spots=[]
+        for n in range(3*QUIET_CONFIRM):
+            shift=(0,.02,-.02)[n%3]
+            r=self.visit([(x+shift,99) for x in (.3,.45,.66)],0,spots)[-1]
+            self.assertEqual((r['level'],r['parked']),('stopped',0))
+    def test_quiet_count_restarts_after_a_visit_without_the_car(self):
+        scene=[(.3,99),(.45,99),(.66,99)]
+        spots=[]
+        for _ in range(QUIET_CONFIRM-1):self.visit(scene,0,spots)
+        self.visit([],3,spots)
         self.assertEqual(spots,[])
+        for _ in range(QUIET_CONFIRM):self.assertEqual(self.visit(scene,0,spots)[-1]['level'],'stopped')
+    def test_one_visit_counts_once(self):
+        spots=[]
+        self.visit(self.carts,3,spots,seconds=17)
+        self.assertEqual([s[4:] for s in spots],[[1,1]]*2)
     def test_different_queue_at_the_same_light(self):
         # A red light longer than a visit beside a moving lane, with other cars waiting each time.
         first=[.3,.45,.66]
