@@ -18,7 +18,7 @@ Run `python speed_check.py` to compare detector speed on your machine. Use `pyth
 
 ## Local monitoring
 
-Rotation starts with Python. It schedules the 449 direct streams in the bundled directory. The 17 Cimahi listings open in the provider player. Entries marked `"skip": true` in `cameras.json` (57 park cameras) are never scheduled, listed or counted. They keep their array position so every camera index stays the same. Some streams may be offline, too old to use or still learning a counting line.
+Rotation starts with Python. It schedules the 453 direct streams in the bundled directory. The 17 Cimahi listings open in the provider player. Entries marked `"skip": true` in `cameras.json` (53 park cameras) are never scheduled, listed or counted. They keep their array position so every camera index stays the same. Some streams may be offline, too old to use or still learning a counting line.
 
 Every worker rotates through the direct cameras. Each turn aims for at least 12 seconds of footage with a 60-second turn limit. Failed feeds are retried after progressively longer gaps. Earlier readings are faded after 45 seconds and expire after an hour.
 
@@ -70,7 +70,7 @@ When the short window has too little evidence, the estimator considers more of t
 
 A vehicle that stands still for 20 seconds while other vehicles move past it is treated as parked and left out, so cars parked at the curb no longer make a free-flowing road read slow or heavy. When every vehicle stands still, as in a jam, none is treated as parked, and a stop shorter than 20 seconds still counts. Interrupted segments reset motion history. Antapani uses the first counting line. A temporarily red traffic signal held longer than 20 seconds beside moving lanes, perspective, partial coverage and tracking errors can affect the result. These are heuristic estimates and have not been validated against ground-truth vehicle speeds.
 
-`site/dist/road-links.json` contains 284 approximate links for 443 geolocated cameras. Each is a nearby named road centerline clipped to at most 132 metres. Matches use street names and proximity, or a single nearby major road. The links cannot verify which lane or direction the camera sees. Review them before operational use. The layer does not extrapolate across neighborhoods or unobserved junctions. For overlapping coverage, the selected camera is drawn on top. Camera views without a confident road association can show a condition on the panel only.
+`site/dist/road-links.json` contains 287 approximate links for 447 geolocated cameras. Each is a nearby named road centerline clipped to at most 132 metres. Matches use street names and proximity, or a single nearby major road. The links cannot verify which lane or direction the camera sees. Review them before operational use. The layer does not extrapolate across neighborhoods or unobserved junctions. For overlapping coverage, the selected camera is drawn on top. Camera views without a confident road association can show a condition on the panel only.
 
 Road geometry is derived from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) via [OpenFreeMap](https://openfreemap.org/) and [OpenMapTiles](https://openmaptiles.org/). The road geometry database is available under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 
@@ -181,7 +181,7 @@ Run `python3 benchmark.py` to repeat the evaluation. The training sample is `sit
 
 ## Regional directory
 
-The [Isola Bandung directory](https://isolabandung.or.id/cctv) links to four providers. Isola says its own local network is still in development. The updated atlas includes 466 listings and 443 mapped positions, some shared. Search includes 23 listings without reliable map coordinates. Existing camera indices remain unchanged.
+The [Isola Bandung directory](https://isolabandung.or.id/cctv) links to four providers. Isola says its own local network is still in development. The updated atlas includes 470 listings and 447 mapped positions, some shared. Search includes 23 listings without reliable map coordinates. Existing camera indices remain unchanged.
 
 | Source | Listings | Mapped | Access |
 | --- | ---: | ---: | --- |
@@ -190,7 +190,7 @@ The [Isola Bandung directory](https://isolabandung.or.id/cctv) links to four pro
 | [West Bandung](https://atcs.bandungbaratkab.go.id/) | 58 | 58 | HLS when the public player is available |
 | [Cimahi](https://smartcity.cimahikota.go.id/cctv) | 17 | 0 | Provider player only, no local counts |
 
-Use the source selector to filter the map and list. Some providers restrict embedding, in which case use the linked player below the panel. All 449 HLS entries are eligible for analysis, subject to availability. The scheduler skips the Cimahi entries. The app resolves regional playlists on demand. Feeds may be delayed, offline or unavailable. See the camera report for individual availability.
+Use the source selector to filter the map and list. Some providers restrict embedding, in which case use the linked player below the panel. All 453 HLS entries are eligible for analysis, subject to availability. The scheduler skips the Cimahi entries. The app resolves regional playlists on demand. Feeds may be delayed, offline or unavailable. See the camera report for individual availability.
 
 ## What the numbers mean
 
@@ -218,7 +218,7 @@ Remove `--plan` to run the two Antapani channels. Stop a worker with Control-C. 
 python3 traffic.py --fleet-dir /Volumes/Atlas --workers 0 --open
 ```
 
-Group IDs start at 0. With size 2, the 449 eligible streams span groups 0 through 224. Assign each group once. The dashboard receives worker status every few seconds and excludes expired snapshots. Each worker stores history in its own group SQLite database. Live viewing uses the same independent player as the single-machine setup.
+Group IDs start at 0. With size 2, the 453 eligible streams span groups 0 through 226. Assign each group once. The dashboard receives worker status every few seconds and excludes expired snapshots. Each worker stores history in its own group SQLite database. Live viewing uses the same independent player as the single-machine setup.
 
 A one-channel worker and receiver were tested together. No citywide fleet was provisioned. Before expanding, confirm the provider's capacity for sustained access and measure network bandwidth, CPU usage and the number of video seconds processed per wall-clock minute. More workers than the hardware can sustain will skip footage. Continuous analysis remains subject to camera availability and source delay.
 
