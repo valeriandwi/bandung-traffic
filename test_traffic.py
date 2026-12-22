@@ -9,6 +9,10 @@ class Checks(unittest.TestCase):
         self.assertEqual(sum(bool(c['lat'] and c['lng']) for c in CAM),500)
 
         self.assertEqual(sum(bool(c.get('external')) for c in CAM),17)
+        self.assertEqual(sum(bool(c.get('skip')) for c in CAM),57)
+        # Positions are identities: parks are flagged, never deleted, so these keep their meaning.
+        for i,key in {0:'6f1065bd',68:'a3b2f2de',196:'53cb171c',315:'61c71345',522:'cimahi-195'}.items():
+            self.assertTrue(CAM[i]['id'].startswith(key))
         self.assertEqual(len(set(c['id'] for c in CAM)),523)
         self.assertIn('ANTAPANI 01',CAM[68]['cctv_name'])
 

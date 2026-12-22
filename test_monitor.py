@@ -11,7 +11,7 @@ class Check(unittest.TestCase):
         for width in [1,4,8,16,64]:
             ids=sum((m.group(j,width) for j in range((len(m.DIRECT)+width-1)//width)),[])
             self.assertEqual(ids,m.DIRECT)
-            self.assertEqual(len(set(ids)),506)
+            self.assertEqual(len(set(ids)),449)
     def test_hourly_columns(self):
         import csv, json
         with tempfile.TemporaryDirectory() as d:

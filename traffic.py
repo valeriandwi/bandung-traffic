@@ -79,8 +79,9 @@ def init():
         custom.update({i:json.loads(p) for i,p in con.execute('SELECT * FROM lines')})
         for row in con.execute('SELECT * FROM counts WHERE rowid IN (SELECT max(rowid) FROM counts GROUP BY camera)'):
             stamp,i,mode,seconds,line,*tally=row
+            if i<len(CAM) and CAM[i].get('skip'):continue
             state[i]=dict(status='sampled',stamp=stamp,seconds=seconds,counts=tally,mode=mode,gate=json.loads(line))
-        index={c['id']:i for i,c in enumerate(CAM)}
+        index={c['id']:i for i,c in enumerate(CAM) if not c.get('skip')}
         evidence.update({index[k]:json.loads(v) for k,v in con.execute('SELECT * FROM evidence') if k in index})
         backoff.update({index[k]:n for k,n in con.execute('SELECT * FROM backoff') if k in index})
         for i,n in backoff.items():

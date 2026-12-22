@@ -106,7 +106,7 @@ class Relay:
         if not match:
             return send(code=404)
         i, name = int(match[1]), match[2]
-        if i >= len(self.cameras) or self.cameras[i].get('external'):
+        if i >= len(self.cameras) or self.cameras[i].get('external') or self.cameras[i].get('skip'):
             return send(code=404)
         if not self.capacity.acquire(blocking=False):
             return send(code=503)

@@ -4,8 +4,37 @@ from types import SimpleNamespace
 import live,traffic as t
 
 class AllFeeds(unittest.TestCase):
+    def test_parks_are_never_scheduled(self):
+        parks=[i for i,c in enumerate(t.CAM) if c.get('skip')]
+        self.assertEqual(parks,[*range(301,304),*range(311,313),*range(369,398),*range(413,436)])
+        self.assertFalse(set(parks)&set(live.direct(t.CAM)))
+        self.assertFalse(set(parks)&set(t.direct_ids))
+        # Jalan Tamansari is a street: its cameras stay.
+        self.assertTrue(set(range(304,311))<=set(live.direct(t.CAM)))
+        self.assertEqual(live.direct([{},{'skip':True},{'external':True},{}]),[0,3])
+
+    def test_saved_park_readings_do_not_return(self):
+        import json,tempfile
+        from pathlib import Path
+        old,saved=t.history,dict(t.state)
+        with tempfile.TemporaryDirectory() as d:
+            t.history=Path(d)/'x.sqlite'
+            t.init()
+            park,street=369,304
+            with t.db() as con:
+                for i in (park,street):
+                    con.execute("INSERT INTO counts VALUES ('2026-12-18T08:00:00+07:00',?,'server',60,'null',0,1,0,0,0,0,0,0)",(i,))
+                con.execute('INSERT INTO latest VALUES (?,?)',(t.CAM[park]['id'],json.dumps(dict(status='recent',sourceTime=time.time(),windowCounts=[1]*8))))
+            t.state.clear()
+            try:
+                t.init()
+                self.assertNotIn(park,t.state)
+                self.assertIn(street,t.state)
+            finally:
+                t.history=old;t.state.clear();t.state.update(saved)
+
     def test_default_coverage(self):
-        self.assertEqual(len(live.direct(t.CAM)),506)
+        self.assertEqual(len(live.direct(t.CAM)),449)
         self.assertGreater(live.capacity(506),1)
         self.assertEqual(live.capacity(506,0),0)
         self.assertEqual(live.capacity(506,505),505)

@@ -1,7 +1,7 @@
 const $=q=>document.querySelector(q),mobile=()=>innerWidth<=760;
 const at=i=>[Number(cams[i].lng),Number(cams[i].lat)];
-const inRegion=i=>!$("#region").value||cams[i].region===$("#region").value;
-const mapped=i=>!!cams[i].lat&&!!cams[i].lng;
+const inRegion=i=>!cams[i].skip&&(!$("#region").value||cams[i].region===$("#region").value);
+const mapped=i=>!cams[i].skip&&!!cams[i].lat&&!!cams[i].lng;
 const color=i=>roadMode?(condition(i)?.color||'#838993'):trafficAt(i).color;
 const panelOpen=()=>!$('aside').hidden;
 const pad=()=>mobile()?[0,54]:[panelOpen()?-Math.min(198,innerWidth*.18):0,10];

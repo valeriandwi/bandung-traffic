@@ -21,6 +21,7 @@ def publish(folders):
     evidence_file=ROOT/'track-evidence.json'
     evidence={} if folders else json.loads(evidence_file.read_text())
     for i,cam in enumerate(CAM):
+        if cam.get('skip'):continue
         seen=set();samples=0;positives=0;windows=0;tracks=[];moving=0;levels=[]
         statuses=[];aspect=1.;timestamps=[]
         previous=None

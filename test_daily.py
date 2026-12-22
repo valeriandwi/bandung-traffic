@@ -14,6 +14,19 @@ class Daily(unittest.TestCase):
         self.assertEqual(daily.road_name(1,CAMS[1],LINKS),'Jalan Merdeka')
         self.assertEqual(daily.road_name(3,CAMS[3],LINKS),'Dago 01')
 
+    def test_skipped_camera_is_left_out(self):
+        cams=[*CAMS,{'cctv_name':'TAMAN MUSIK','skip':True}]
+        counts=[row(8,0,60,30),row(8,4,60,30)]
+        out=daily.estimate(counts,[(None,4,'heavy'),(None,0,'slow')],cams,LINKS)
+        self.assertEqual(out['vehicles'],1800)
+        self.assertEqual([r['road'] for r in out['roads']],['Jalan Banceuy'])
+        con=sqlite3.connect(':memory:')
+        con.execute('CREATE TABLE counts (processed_wib TEXT, camera INTEGER, mode TEXT, seconds REAL, gate TEXT, a2w INT, acar INT, atruck INT, abus INT, b2w INT, bcar INT, btruck INT, bbus INT)')
+        con.execute('CREATE TABLE roads (processed_wib TEXT, camera INTEGER, level TEXT, seconds REAL, stopped INT, queued INT)')
+        daily.init(con)
+        for c in (0,4):con.execute("INSERT INTO counts VALUES ('2026-12-18T08:00:00+07:00',?,'server',60,'',0,30,0,0,0,0,0,0)",(c,))
+        self.assertEqual(daily.report(con,'2026-12-18',cams,LINKS)['vehicles'],1800)
+
     def test_observed_hours(self):
         # 60 cars in 60 s at 08:00 and 30 in 60 s at 09:00: 3,600 + 1,800 over two screened hours.
         out=daily.estimate([row(8,0,30,30),row(8,0,30,30,30),row(9,0,60,30)],[],CAMS,LINKS)

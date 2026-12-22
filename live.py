@@ -16,7 +16,8 @@ TURN_LIMIT=60
 HOLD=3600
 
 def direct(cams):
-    return [i for i,c in enumerate(cams) if not c.get('external')]
+    # "skip" marks a camera that is not a street (parks). Its position stays in cameras.json so every other index keeps its meaning.
+    return [i for i,c in enumerate(cams) if not c.get('external') and not c.get('skip')]
 
 # Each slot follows one feed in real time. Measured with slot_bench.py on 720p 25 fps H.264 with
 # detection on every third sampled frame: 0.11 to 0.14 of a core and 45 to 75 MB per feed. The

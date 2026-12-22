@@ -5,8 +5,8 @@ The server edition runs without an open browser. No Mac process is required once
 ## What runs
 
 - The hub serves a read-only map with live camera playback. Each worker runs one concurrent stream loop per assigned direct camera with a shared ONNX inference session per process. Opening video does not change those assignments.
-- All 506 direct entries are assigned exactly once. The 17 external players stay in the directory only. A camera still needs a reachable source and usable footage. Confirm that the providers permit sustained use and that bandwidth is sufficient before enabling every group.
-- The default width of eight is a partition size. It is not a measured capacity per machine or GPU. A 326-feed load at five analyzed frames per second requires about 1,630 inference frames per second plus decoding, processing and download overhead. The 506-feed upper bound is about 2,530 per second. Antapani uses one additional frame per second. Benchmark the actual hosts. Avoid projecting performance from the Mac.
+- All 449 direct entries are assigned exactly once. The 17 external players stay in the directory only. A camera still needs a reachable source and usable footage. Confirm that the providers permit sustained use and that bandwidth is sufficient before enabling every group.
+- The default width of eight is a partition size. It is not a measured capacity per machine or GPU. A 326-feed load at five analyzed frames per second requires about 1,630 inference frames per second plus decoding, processing and download overhead. The 449-feed upper bound is about 2,245 per second. Antapani uses one additional frame per second. Benchmark the actual hosts. Avoid projecting performance from the Mac.
 - The survey checked availability at one time. The service retries failed streams with increasing delays up to about five minutes. It reads the latest completed segment and can miss footage if processing falls behind. It clears tracks on sequence gaps. 24/7 operation does not guarantee complete or gap-free counts.
 
 ## Two-camera pilot

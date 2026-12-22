@@ -1,6 +1,7 @@
 """Emit a Docker Compose manifest on each host. Does not contact providers or launch resources."""
 import argparse,json,os,math
 from pathlib import Path
+import live
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('--width',type=int,default=8,choices=range(1,65))
@@ -12,7 +13,7 @@ def main():
     p.add_argument('--local',type=Path,default=Path('persistent'))
     p.add_argument('--origin',help='Optional HTTPS origin behind your authenticating reverse proxy')
     a=p.parse_args()
-    n=sum(not c.get('external') for c in json.loads(Path('site/dist/cameras.json').read_text()))
+    n=len(live.direct(json.loads(Path('site/dist/cameras.json').read_text())))
     if a.pilot:a.width=2
     groups=math.ceil(n/a.width)
     if not 0<=a.host<a.hosts<=groups or a.gpus<0 or (a.pilot and a.hosts!=1):p.error('Check host and GPU indices')

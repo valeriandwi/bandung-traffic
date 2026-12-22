@@ -23,7 +23,7 @@ def main():
                 ids=[]
                 for i in range(len(traffic.CAM)):
                     status=json.loads((folder/f'{i}.json').read_text())['status']
-                    if status not in ['HTTP 404','Provider player only']:ids.append(i)
+                    if status not in ['HTTP 404','Provider player only','Skipped']:ids.append(i)
             if j==1:
                 retry=[]
                 for i in ids:

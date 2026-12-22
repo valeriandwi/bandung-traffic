@@ -123,7 +123,7 @@ def collect(opts):
     path = sheet_path(folder)
     rows = read_sheet(path)
     for i in opts.cameras:
-        if not 0 <= i < len(t.CAM) or t.CAM[i].get('external'):
+        if not 0 <= i < len(t.CAM) or i not in t.direct_ids:
             print(f'Camera {i}: not a direct feed, skipped');continue
         profile, gate = t.profile_for(i)
         if profile == 'learning':
