@@ -92,7 +92,37 @@ Everything is in one SQLite file: `counts.sqlite` by default, or the path given 
 | `latest` | Last reading of each camera, so the map is not empty after a restart |
 | `backoff` | Which cameras were offline |
 
-`latest` and `backoff` are written every 30 seconds and when the service stops. The others are written as results arrive. `counts` and `roads` keep growing, so watch free disk space and back the file up.
+`latest` and `backoff` are written every 30 seconds and when the service stops. The others are written as results arrive. `counts` and `roads` keep growing, so watch free disk space.
+
+### Backups and restore
+
+Once a day, from 03:00 WIB, the service writes a consistent copy of the database to `backups/` beside it, named like `counts-2026-12-23.sqlite` (`vps-...` under systemd). If the service was down at 03:00, it makes that day's copy when it starts. It keeps the newest 7 and touches no other file. A copy is written under a temporary name, checked, then renamed, so a failure never leaves a partial copy or removes older ones. A failure is logged once and retried after an hour. A copy is skipped when free disk space is under twice the database size. `backups/` is not served over HTTP and is ignored by git.
+
+Space: the live database grew about 0.3 MB a day, so 6 months is about 60 MB and 7 copies about 410 MB (one more is on disk while a new copy is written). That is small, so copies are not compressed.
+
+The copies are on the same server. They protect against a damaged or wrongly deleted database, not against losing the server. To keep one elsewhere, run this on your own computer (systemd path shown; for pm2 use the `backups/` folder beside the database and drop `sudo`):
+
+```sh
+ssh user@server sudo cat /var/lib/bandung-vps/backups/vps-YYYY-MM-DD.sqlite > vps-YYYY-MM-DD.sqlite
+```
+
+To restore, stop the service, replace the database with a copy, delete the leftover `-journal`, `-wal` and `-shm` files next to it, then start the service.
+
+```sh
+# pm2 (database next to traffic.py unless --database is set)
+pm2 stop atlas
+cp backups/counts-YYYY-MM-DD.sqlite counts.sqlite && rm -f counts.sqlite-journal counts.sqlite-wal counts.sqlite-shm
+pm2 start atlas
+
+# systemd
+sudo systemctl stop bandung-vps
+sudo cp /var/lib/bandung-vps/backups/vps-YYYY-MM-DD.sqlite /var/lib/bandung-vps/vps.sqlite
+sudo rm -f /var/lib/bandung-vps/vps.sqlite-journal /var/lib/bandung-vps/vps.sqlite-wal /var/lib/bandung-vps/vps.sqlite-shm
+sudo chown --reference=/var/lib/bandung-vps /var/lib/bandung-vps/vps.sqlite   # the service runs as a dynamic user
+sudo systemctl start bandung-vps
+```
+
+After a restore from the same day, the service does not make a second copy for that day.
 
 With `--auto-learn`, a separate `atlas-learning/` folder beside the database holds samples for small self-trained classifiers. [VPS.md](../VPS.md#automatic-learning-on-a-small-vps) explains it.
 

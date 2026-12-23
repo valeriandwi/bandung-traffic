@@ -2,7 +2,7 @@
 Run python3 traffic.py --open. See README.md for operating limits.
 """
 import argparse, datetime as dt, email.utils, json, math, os
-import signal, sqlite3, tempfile, threading, time, webbrowser
+import contextlib, re, shutil, signal, sqlite3, tempfile, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
@@ -105,6 +105,30 @@ def save(now=None):
         con.executemany('INSERT INTO latest VALUES (?,?)',rows)
         con.execute('DELETE FROM backoff')
         con.executemany('INSERT INTO backoff VALUES (?,?)',[(CAM[i]['id'],n) for i,n in failures.items()])
+
+def backup(now=None):
+    """Once a WIB day, from 03:00, copy the history to backups/ beside it and keep the newest 7. Raises on failure.
+
+    The copy is written under a temporary name, checked, then renamed, so a crash leaves no partial file
+    under the final name. Old copies go only after that. The copy holds a read lock on the live file,
+    so a writer waits for it (db() waits up to 8 s)."""
+    now=dt.datetime.now(WIB) if now is None else now
+    folder=history.resolve().parent/'backups'
+    final=folder/f'{history.stem}-{now.date()}.sqlite'
+    if now.hour<3 or final.exists():return
+    folder.mkdir(exist_ok=True)
+    mine=re.compile(re.escape(history.stem)+r'-\d{4}-\d{2}-\d{2}\.sqlite(\.partial)?')
+    for p in folder.iterdir():  # leftovers of a crash, which never carry a final name
+        if p.suffix=='.partial' and mine.fullmatch(p.name):p.unlink()
+    if shutil.disk_usage(folder).free<2*history.stat().st_size:raise OSError('not enough free disk space for a backup')
+    part=final.with_name(final.name+'.partial')
+    try:
+        with contextlib.closing(db()) as src,contextlib.closing(sqlite3.connect(part)) as out:
+            src.backup(out)
+            if out.execute('PRAGMA integrity_check').fetchall()!=[('ok',)]:raise sqlite3.DatabaseError('backup failed its integrity check')
+        part.rename(final)
+    finally:part.unlink(missing_ok=True)
+    for old in sorted(p for p in folder.iterdir() if p.suffix=='.sqlite' and mine.fullmatch(p.name))[:-7]:old.unlink()
 
 def keep(i,rows):
     """Save a feed's partial learning, so a new turn or a restart continues from it."""
@@ -804,6 +828,16 @@ def saver():
         try:save()
         except Exception as ex:print('Could not save readings:',ex,flush=True)
 
+def backuper():
+    last=None
+    while True:
+        wait=300
+        try:backup();last=None
+        except Exception as ex:
+            if str(ex)!=last:print('Could not back up history:',ex,flush=True)
+            last,wait=str(ex),3600
+        time.sleep(wait)
+
 def main():
     global rotating,continuous,slots,pool,fleet_mode,history,BACKGROUND_RATE,HW_DECODE,collector
     ap=argparse.ArgumentParser()
@@ -856,6 +890,7 @@ def main():
         threading.Thread(target=pool.start,name='camera-pool',daemon=True).start()
         print('Full directory mode',len(direct_ids),'eligible cameras,',slots,'rotation slot(s)',flush=True)
     threading.Thread(target=saver,name='saver',daemon=True).start()
+    threading.Thread(target=backuper,name='backup',daemon=True).start()
     signal.signal(signal.SIGTERM,stopped)
     if opts.open:webbrowser.open(LOCAL+'/' + (f'?camera={opts.camera}' if opts.camera is not None else ''))
     try:server.serve_forever()

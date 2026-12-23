@@ -45,3 +45,6 @@ atlas-learning/
 
 # Local advertisement export
 /Bandung-Traffic-Atlas.mp4
+
+# Nightly database copies
+backups/
