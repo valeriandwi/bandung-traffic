@@ -250,6 +250,9 @@ class CameraPool:
             cls=self.env['Detector']
             self.storage.detector=cls(self.model) if self.model.session is not None else cls(profile=self.model.profile)
         return self.storage.detector(frame,**kwargs)
+    def near_line(self,*args,**kwargs):
+        # Always follows a full detection in the same turn, so this thread has its detector.
+        return self.storage.detector.near_line(*args,**kwargs)
     @property
     def profile(self):
         return self.model.profile
@@ -393,7 +396,7 @@ class Interframe:
             x+=float(dx)/W;y+=float(dy)/H
             if .012<x<.988 and .012<y<.988:out.append((x,y,w,h,k,score*.94))
         return out
-    def step(self,model,verifier,frame,rate,focused,near_gate=None,*,gray=None,night=False,lift=False):
+    def step(self,model,verifier,frame,rate,focused,near_gate=None,*,gray=None,night=False,lift=False,line=None):
         import cv2, math
         small=gray if gray is not None else cv2.cvtColor(cv2.resize(frame,(384,288)),cv2.COLOR_BGR2GRAY)
         self.since_detection+=1
@@ -435,5 +438,9 @@ class Interframe:
                     and len(self.hits)<len(previous) and any(map(near_gate,previous))):
                 self.remaining=0
                 self.recheck_wait=3*rate
+            # Look again around the counting line, unless this computer is already falling behind.
+            if line is not None and self.empty_reference is None and self.stride<=BACKGROUND_STRIDE:
+                options={'lift':True} if lift else {}
+                self.hits=model.near_line(frame,line,self.hits,self.rotation,**options)
         self.last=small
         return self.hits

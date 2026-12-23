@@ -112,6 +112,72 @@ class DetectionTests(unittest.TestCase):
             self.assertIsNot(other.blob,model.blob)
         self.assertEqual(model(frame),hits)
 
+class LineLookTests(unittest.TestCase):
+    """The quick detections around the counting line between two full ones."""
+    @staticmethod
+    def detector(*boxes):
+        """A fast detector whose line model reports these (x,y,w,h,class,score) boxes in its own pixels."""
+        model=Detector(threads=1,profile='fast')
+        rows=np.zeros((max(1,len(boxes)),84),np.float32)
+        for row,(x,y,w,h,k,p) in zip(rows,boxes):row[:4]=x,y,w,h;row[4+k]=p
+        class Session:
+            def run(self,_,feed):
+                self.shape=next(iter(feed.values())).shape
+                return [rows.T[None]]
+        model.line_session=Session()
+        return model
+
+    def test_shipped_line_model_matches_its_size(self):
+        model=Detector(threads=1,profile='fast')
+        if model.session is None:self.skipTest('Needs onnxruntime')
+        self.assertEqual(model.line_session.get_inputs()[0].shape,[1,3,192,256])
+        self.assertEqual(list(model.near_line(np.zeros((480,640,3),np.uint8),(.5,.5),[])),[])
+
+    def test_boxes_map_back_to_the_whole_picture(self):
+        # The window covers x .25-.75 and y .25-.75 of a 640x480 picture.
+        model=self.detector((128,96,40,30,2,.8),(5,96,30,30,2,.8))
+        followed=live.FlowHits([(.5,.5,.08,.08,1,.5),(.1,.1,.05,.05,1,.5)])
+        hits=model.near_line(np.zeros((480,640,3),np.uint8),(.5,.5),followed)
+        # The box cut off by the window is dropped, and the fresh box replaces the followed copy.
+        self.assertEqual(len(hits),2)
+        for got,want in zip(hits[0],(.5,.5,40/512,30/384,1,.8)):self.assertAlmostEqual(got,want,places=2)
+        self.assertEqual(hits[1],followed[1])
+        self.assertEqual(list(hits.followed),[1])
+        track=dict(classes=[0.]*4,support=[0]*4,peak=[0.]*4,bike=0,large=0,confirmed=[0]*4)
+        Counter.observe(track,hits,1)
+        self.assertEqual(track['support'],[0]*4)
+        Counter.observe(track,hits,0)
+        self.assertEqual(track['support'],[0,1,0,0])
+
+    def test_window_stays_inside_the_picture(self):
+        model=self.detector((20,20,30,30,2,.8))
+        for center,x,y in [((0,0),20/512,20/384),((1,1),276/512,212/384)]:
+            hits=model.near_line(np.zeros((480,640,3),np.uint8),center,[])
+            self.assertAlmostEqual(hits[0][0],x,places=2)
+            self.assertAlmostEqual(hits[0][1],y,places=2)
+
+    def test_looks_only_between_full_detections_with_cpu_headroom(self):
+        class Model:
+            def __init__(s,hits):s.hits,s.full,s.looks=hits,0,0
+            def __call__(s,frame,**kwargs):s.full+=1;return s.hits
+            def near_line(s,frame,center,followed,rotation,**kwargs):s.looks+=1;return followed
+        car=[(.5,.5,.1,.1,1,.7)]
+        for hits,cost,line,looks in [(car,.01,(.5,.5),4),(car,.01,None,0),(car,1,(.5,.5),0),([],.01,(.5,.5),0)]:
+            model=Model(hits);flow=live.Interframe();flow.cost=cost
+            for _ in range(6):flow.step(model,None,np.zeros((96,128,3),np.uint8),5,False,line=line)
+            self.assertEqual(model.looks,looks)
+
+    def test_rider_and_bike_tracks_count_once_in_rotation(self):
+        class Rotation:
+            def accepts(self,*_):return True
+        for rotation,gap,expected in [(Rotation(),.3,1),(Rotation(),.6,2),(None,.3,2)]:
+            c=Counter([.5,.1,.5,.9],rotation=rotation)
+            first=[(.40+.05*k,k*.1) for k in range(6)]
+            events=sorted([(t,x,.50) for x,t in first]+[(t+gap,x,.52) for x,t in first])
+            for when in sorted({round(t,2) for t,_,_ in events}):
+                c.step(when,[(x,y,.05,.08,0,.6) for t,x,y in events if round(t,2)==when])
+            self.assertEqual(sum(c.counts),expected,(rotation,gap))
+
 class ClassificationTests(unittest.TestCase):
     @staticmethod
     def detect(*boxes):
