@@ -65,11 +65,16 @@ aside{top:var(--gap);bottom:var(--gap);right:var(--gap);width:var(--panel);paddi
 .key{width:330px}
 .modeSwitch{display:flex;gap:2px;padding:3px;border-radius:10px;background:#080b0e}
 .modeSwitch button{padding:6px 10px;font-size:.86rem}
-#roadLegend{gap:8px;flex-wrap:wrap}
-#roadLegend span{gap:5px;font-size:.8rem}
-#roadLegend i{height:5px;width:13px;border-radius:3px}
-#roadLegend span:nth-child(1) i{background:#37de89}#roadLegend span:nth-child(2) i{background:#ffb32c}
-#roadLegend span:nth-child(3) i{background:#ff4d48}#roadLegend span:nth-child(4) i{background:#bb1744}
+#roadLegend{gap:4px;flex-wrap:wrap;justify-content:flex-start}
+#roadLegend button{display:inline-flex;align-items:center;gap:5px;padding:3px 7px;font-size:.8rem;border:1px solid transparent}
+#roadLegend i{height:5px;width:13px;border-radius:3px;background:var(--tone)}
+#roadLegend b{color:#c4c7cb;font-weight:500}
+#roadLegend [data-status=moving]{--tone:#37de89}#roadLegend [data-status=slow]{--tone:#ffb32c}
+#roadLegend [data-status=heavy]{--tone:#ff4d48}#roadLegend [data-status=stopped]{--tone:#bb1744}
+#roadLegend.filtered [aria-pressed=false]{opacity:.45}
+#roadLegend.filtered [aria-pressed=false]:is(:hover,:focus-visible){opacity:1}
+#roadLegend [aria-pressed=true]{border-color:var(--tone);background:color-mix(in srgb,var(--tone) 22%,transparent)}
+#roadLegend #clearStatuses{color:var(--y)}
 #roadCard{margin:12px 0 9px;padding:12px 13px;border-radius:10px;border:1px solid #ffffff1e;background:#ffffff08}
 .roadHead{display:flex;align-items:center;gap:7px}
 .roadHead:before{content:'';width:15px;height:6px;border-radius:3px;background:var(--road)}
@@ -77,7 +82,7 @@ aside{top:var(--gap);bottom:var(--gap);right:var(--gap);width:var(--panel);paddi
 #roadName{font-weight:700;font-size:.91rem;margin-top:5px}
 #roadDetail{font-size:.83rem;line-height:1.45;margin-top:4px;color:#c2c5c8}
 .neutralBase .leaflet-tile-pane{filter:grayscale(1)}
-@media(max-width:760px){.key{top:max(344px,calc(65dvh - 136px))}.modeSwitch button{font-size:.8rem;padding:5px 7px}#roadLegend{gap:4px}#roadLegend span{font-size:.76rem}}
+@media(max-width:760px){.key{top:max(344px,calc(65dvh - 136px))}.modeSwitch button{font-size:.8rem;padding:5px 7px}}
 
 .mapTag[style*="--tone: #bb1744"] b{color:#ff809b}
 #roadCard #roadLevel{font-size:1rem}
@@ -109,7 +114,7 @@ select,input,button,.regions select,#dailyDay{font-family:Manrope,system-ui,-app
 @media(max-width:760px){
 .key{position:relative;inset:auto;top:auto!important;bottom:auto;left:auto;width:auto;max-width:none;margin:10px 12px 0;z-index:1}
 .keyTitle{flex-wrap:wrap;row-gap:6px}
-.modeSwitch button,#tagToggle,#vehicleToggle{min-height:32px}
+.modeSwitch button,#tagToggle,#vehicleToggle,#roadLegend button{min-height:32px}
 aside{margin-top:10px}
 #daily{padding:18px 16px;width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
 .dailyTotal{flex-wrap:wrap;row-gap:0}.dailyTotal strong{font-size:2rem}

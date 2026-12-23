@@ -1,4 +1,4 @@
-// Collision-aware placement for the camera labels. No DOM, so test_labels.py can run it in Node.
+// Collision-aware placement for the camera labels, and the congestion filter's rules. No DOM, so test_labels.py can run it in Node.
 const Labels=(()=>{
  const PAD=6,SAME_DOT=8;
  const LEVEL={stopped:5,heavy:4,slow:3,moving:2};
@@ -28,6 +28,9 @@ const Labels=(()=>{
   }
   return placed
  }
- return {place,priority}
+ // The congestion filter is a list of levels. An empty list shows everything.
+ const passes=(active,level)=>!active.length||active.includes(level);
+ const toggle=(active,level)=>active.includes(level)?active.filter(l=>l!==level):[...active,level];
+ return {place,priority,passes,toggle}
 })();
 if(typeof module!=='undefined')module.exports=Labels;

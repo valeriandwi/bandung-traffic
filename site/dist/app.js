@@ -90,7 +90,9 @@ function trafficAt(i,r=reading(i)){
 }
 function updateRegionCount(){
  const ids=cams.map((c,i)=>i).filter(i=>inRegion(i));
- text('#listToggle',ids.length);
+ const levels=ids.map(i=>condition(i)?.level);
+ text('#listToggle',levels.filter(l=>Labels.passes(statuses,l)).length);
+ for(const b of document.querySelectorAll('[data-status]'))b.querySelector('b').textContent=levels.filter(l=>l===b.dataset.status).length;
  return ids
 }
 
@@ -134,7 +136,7 @@ function list(){
  const q=$('#query').value.trim().toLowerCase();
  const ids=cams.map((c,i)=>i).filter(i=>{
   const c=cams[i];
-  if(!inRegion(i)||![c.cctv_name,c.dinas,c.region,roadLinks[i]?.name].join(' ').toLowerCase().includes(q))return false;
+  if(!inRegion(i)||!passes(i)||![c.cctv_name,c.dinas,c.region,roadLinks[i]?.name].join(' ').toLowerCase().includes(q))return false;
   return filter==='all'||filter==='saved'&&saved.has(i)||activity[filter]?.(i)
  });
  text('#found',ids.length+(ids.length===1?' camera':' cameras'));
@@ -180,7 +182,7 @@ function choose(i){
  if(mobile())$('aside').scrollIntoView({block:'start'});
 }
 function render(){
- dashboard();
+ updateRegionCount();dashboard();
  const cam=cams[id],r=reading(id),volume=trafficAt(id),counts=r.counts;
  text('#provider',cam.region==='Kota Bandung'?'Pelindung Bandung':cam.region+' · Open player');
  $('#provider').href=cam.source||'https://pelindung.bandung.go.id/';
@@ -203,6 +205,7 @@ function render(){
   text('#caption','Estimates update on scheduled visits. Dense traffic can hide vehicles.')
  }
  const shown=cams.map((_,i)=>i).filter(i=>mapped(i)&&inRegion(i));
+ // The key ignores the congestion filter, so its tags don't move under the pointer.
  hide('#offlineKey',!shown.some(offline));
  hide('#heldKey',!shown.some(faded));
  text('#coverage',shown.filter(i=>trafficAt(i).usable).length+' measured');
@@ -247,6 +250,6 @@ async function start(){
  const open=camera!==null&&/^\d+$/.test(camera)&&!!cams[Number(camera)]&&!cams[Number(camera)].skip;
  if(open)id=Number(camera);
  hide('#overview',open);hide('#cameraDetail',!open);
- updateRegionCount();render();setPanel(true);initMap();refreshStatus();
+ render();setPanel(true);initMap();refreshStatus();
 }
 start().catch(e=>{console.error(e);hide('#notice',false);text('#notice','Could not load the atlas. Refresh the page.')});
