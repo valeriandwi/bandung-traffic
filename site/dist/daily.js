@@ -19,7 +19,7 @@ const hours=list=>{
 function show(){
  const empty=!report||(!report.cameras&&!report.roads.length);
  box.querySelector('#dailyEmpty').hidden=!empty;box.querySelector('#dailyBody').hidden=empty;
- if(empty){box.querySelector('#dailyEmpty').textContent=report?tr('daily.none',{day:report.day}):tr('daily.err');return}
+ if(empty){box.querySelector('#dailyEmpty').textContent=report?tr('daily.none',{day:dateLabel.format(new Date(report.day+'T00:00:00+07:00'))}):tr('daily.err');return}
  box.querySelector('#dailyVehicles').textContent=fmt(report.vehicles);
  box.querySelector('#dailyScope').textContent=tr('daily.scope',{cams:report.cameras,h:report.hours.length,hours:hours(report.hours),n:fmt(report.congestionReadings)});
  box.querySelector('#dailyTypes').innerHTML=Object.entries(report.byType).map(([k,v])=>`<span>${TYPES[k]}<b>${fmt(v)}</b></span>`).join('');
