@@ -1,5 +1,5 @@
 """Daily estimate and road ranking."""
-import sqlite3, unittest
+import csv, io, sqlite3, unittest
 import daily
 
 CAMS=[{'cctv_name':'CCTV ALUN-ALUN 01 - BANCEUY'},{'cctv_name':'CCTV A - Jalan Merdeka'},{'cctv_name':'CCTV B - Jalan Merdeka'},{'cctv_name':'CCTV DAGO 01'}]
@@ -138,5 +138,69 @@ class Daily(unittest.TestCase):
         plan=' '.join(r[-1] for r in con.execute('EXPLAIN QUERY PLAN '+trace[0]))
         for name in ('counts_day','roads_day'):
             self.assertIn(name,plan)
+
+class Export(unittest.TestCase):
+    """The one-day CSV: one row per camera and hour, the same hourly rule as the report."""
+    CAMS=[{'cctv_name':'=HYPERLINK("http://x")','lat':'-6.9','lng':'107.6'},{'cctv_name':'CCTV B','lat':'-6.8','lng':'107.5'},
+          {'cctv_name':'CCTV C','lat':'-6.7','lng':'107.4'},{'cctv_name':'TAMAN','lat':'-6.6','lng':'107.3','skip':True}]
+    PLACES={'0':{'street':'-Jalan Ä','landmark':'@Alun'},'1':{'street':'Jalan Merdeka','landmark':'+Aceh, "Gedung"'},'2':{'street':'Jalan C','landmark':''}}
+
+    def database(self,counts,roads):
+        con=sqlite3.connect(':memory:')
+        con.execute('CREATE TABLE counts (processed_wib TEXT, camera INTEGER, mode TEXT, seconds REAL, gate TEXT, a2w INT, acar INT, atruck INT, abus INT, b2w INT, bcar INT, btruck INT, bbus INT)')
+        con.execute('CREATE TABLE roads (processed_wib TEXT, camera INTEGER, level TEXT, seconds REAL, stopped INT, queued INT)')
+        con.executemany("INSERT INTO counts VALUES (?,?,'server',?,'',?,?,?,?,?,?,?,?)",counts)
+        con.executemany("INSERT INTO roads VALUES (?,?,?,13,0,0)",roads)
+        daily.init(con);self.addCleanup(con.close)
+        return con
+
+    def table(self,con,day='2026-12-18'):
+        data=daily.export(con,day,self.CAMS,LINKS,self.PLACES)
+        self.assertTrue(data.startswith(b'\xef\xbb\xbf'))
+        rows=list(csv.reader(io.StringIO(data.decode('utf-8-sig'),newline='')))
+        return rows[0],[dict(zip(rows[0],r)) for r in rows[1:]]
+
+    def test_rows_and_columns(self):
+        counts=[('2026-12-18T08:05:00+07:00',0,30,4,20,1,0,2,10,0,0),('2026-12-18T08:35:00+07:00',0,30,0,6,0,1,0,0,0,0),
+                ('2026-12-18T08:10:00+07:00',1,5,0,3,0,0,0,0,0,0),
+                ('2026-12-18T09:00:00+07:00',0,60,0,0,0,0,0,0,0,0),
+                ('2026-12-18T08:00:00+07:00',3,60,0,9,0,0,0,0,0,0),   # skipped camera
+                ('2026-12-17T08:00:00+07:00',0,60,0,9,0,0,0,0,0,0)]   # another day
+        roads=[('2026-12-18T08:01:00+07:00',0,'slow'),('2026-12-18T08:02:00+07:00',0,'slow'),('2026-12-18T08:03:00+07:00',0,'heavy'),
+               ('2026-12-18T08:04:00+07:00',1,'slow'),('2026-12-18T08:05:00+07:00',1,'heavy'),   # tie: the worse status
+               ('2026-12-18T10:00:00+07:00',2,'moving'),('2026-12-18T08:06:00+07:00',0,'bogus'),('2026-12-18T08:00:00+07:00',3,'heavy')]
+        header,rows=self.table(self.database(counts,roads))
+        self.assertEqual(header,['date','hour_wib','camera','camera_label','street','landmark','latitude','longitude','minutes_sampled',
+            'counted_vehicles','counted_two_wheelers','counted_cars','counted_trucks','counted_buses','estimated_vehicles_per_hour','most_common_status','status_readings'])
+        self.assertEqual([(r['hour_wib'],r['camera']) for r in rows],[('8','0'),('8','1'),('9','0'),('10','2')])
+        a,b,c,d=rows
+        # Camera 0 at 08:00: 60 s, 2W 4+2+1... counted by hand: a2w 4+0, cars 20+6, trucks 1+0, buses 0+1, b2w 2+0, bcar 10+0.
+        self.assertEqual((a['minutes_sampled'],a['counted_two_wheelers'],a['counted_cars'],a['counted_trucks'],a['counted_buses'],a['counted_vehicles']),
+                         ('1.0','6','36','1','1','44'))
+        self.assertEqual((a['estimated_vehicles_per_hour'],a['most_common_status'],a['status_readings']),('2640.0','slow','3'))
+        self.assertEqual((a['date'],a['latitude'],a['longitude']),('2026-12-18','-6.9','107.6'))
+        # 5 s is under the report's 12-second minimum: counted, but no estimate.
+        self.assertEqual((b['counted_vehicles'],b['estimated_vehicles_per_hour'],b['most_common_status']),('3','','heavy'))
+        self.assertEqual((c['counted_vehicles'],c['estimated_vehicles_per_hour'],c['most_common_status'],c['status_readings']),('0','0.0','','0'))
+        self.assertEqual((d['minutes_sampled'],d['counted_vehicles'],d['estimated_vehicles_per_hour'],d['most_common_status']),('0.0','0','','moving'))
+
+    def test_agrees_with_the_report(self):
+        counts=[(f'2026-12-18T{h:02d}:00:00+07:00',c,60,0,n,0,0,0,0,0,0) for h,c,n in ((8,0,40),(9,0,20),(8,1,10),(9,1,30))]
+        con=self.database(counts,[])
+        _,rows=self.table(con)
+        self.assertEqual(len(rows),4)
+        self.assertEqual(round(sum(float(r['estimated_vehicles_per_hour']) for r in rows)),daily.report(con,'2026-12-18',self.CAMS,LINKS,self.PLACES)['vehicles'])
+
+    def test_text_cannot_run_as_a_formula(self):
+        con=self.database([('2026-12-18T08:00:00+07:00',0,60,0,1,0,0,0,0,0,0),('2026-12-18T08:00:00+07:00',1,60,0,1,0,0,0,0,0,0)],[])
+        _,rows=self.table(con)
+        self.assertEqual((rows[0]['camera_label'],rows[0]['street'],rows[0]['landmark']),("'=HYPERLINK(\"http://x\")","'-Jalan Ä","'@Alun"))
+        self.assertEqual(rows[1]['landmark'],"'+Aceh, \"Gedung\"")
+        self.assertEqual(float(rows[0]['latitude']),-6.9)
+
+    def test_nothing_saved_for_the_day(self):
+        con=self.database([('2026-12-17T08:00:00+07:00',0,60,0,1,0,0,0,0,0,0),('2026-12-18T08:00:00+07:00',3,60,0,1,0,0,0,0,0,0)],[])
+        self.assertIsNone(daily.export(con,'2026-12-18',self.CAMS,LINKS,self.PLACES))
+        self.assertIsNone(daily.export(con,'2026-12-19',self.CAMS,LINKS,self.PLACES))
 
 if __name__=='__main__':unittest.main()

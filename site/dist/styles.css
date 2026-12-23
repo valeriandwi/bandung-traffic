@@ -152,3 +152,9 @@ header .circle{width:30px;height:30px}header .circle.wide{width:auto;padding:0 1
 .lang{display:flex;border:1px solid var(--border);border-radius:17px;overflow:hidden}
 .lang button{border-radius:0;padding:0 10px;height:32px;min-width:38px}
 .lang [aria-pressed=true],.lang [aria-pressed=true]:hover{color:#151515;background:var(--y)}
+
+#data{width:min(94vw,620px);max-height:88dvh;overflow:auto}#data h3{margin:18px 0 6px}
+#data dt{font:600 .8rem ui-monospace,monospace;color:white;overflow-wrap:anywhere}#data dd{margin:0 0 10px;font-size:.88rem;color:#d0d0d0}
+#data .links{list-style:none;padding:0;margin:0}#data .links a,.dailyTools a,.dataOpen,#dataClose,#dataHelp{display:inline-flex;align-items:center;min-height:44px;box-sizing:border-box}
+.dailyTools a,.dataOpen,#dataClose,#dataHelp{justify-content:center;min-width:44px;padding:8px 14px;border:1px solid var(--border);border-radius:8px;font-size:.88rem;font-weight:650;text-decoration:none}
+.dailyTools{justify-content:flex-start;flex-wrap:wrap;margin:10px 0}.dataOpen{margin-top:12px}.dailyTools .dataOpen{margin:0}

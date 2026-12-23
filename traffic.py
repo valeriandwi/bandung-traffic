@@ -1,7 +1,7 @@
 """Bandung live traffic. Local, CPU-only inference with OpenCV and YOLO11n.
 Run python3 traffic.py --open. See README.md for operating limits.
 """
-import argparse, datetime as dt, email.utils, json, math, os
+import argparse, contextlib, datetime as dt, email.utils, json, math, os, re
 import signal, sqlite3, tempfile, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -30,6 +30,7 @@ LABEL = ['2W','Car','Truck','Bus']
 COCO = {1:0, 3:0, 2:1, 7:2, 5:3}
 cv2.setNumThreads(3)
 LOCK = threading.RLock()
+EXPORTS = threading.BoundedSemaphore(2)
 state = {}
 rotating, heartbeat = True, 0
 continuous,paused=False,False
@@ -754,7 +755,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.command=='GET' and name in PUBLIC_FILES and (WEB/name).is_file()
     def host_allowed(self):
         return self.headers.get('Host') in ('127.0.0.1:8765','localhost:8765')
-    def send(self,obj=b'',mime='application/json',code=200):
+    def send(self,obj=b'',mime='application/json',code=200,extra=()):
         if not isinstance(obj,bytes):obj=json.dumps(obj).encode()
         self.send_response(code)
         if self.headers.get('Origin') in ORIGINS:
@@ -764,6 +765,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Private-Network','true')
         self.send_header('Content-Type',mime)
         self.send_header('Cache-Control','no-store')
+        for name,value in extra:self.send_header(name,value)
         self.send_header('Content-Length',str(len(obj)))
         self.end_headers()
         try:self.wfile.write(obj)
@@ -798,7 +800,23 @@ class Handler(BaseHTTPRequestHandler):
                 out=daily.report(con,day,CAM,ROAD_LINKS,PLACES,
                     today=None if day and query.get('days')==['0'] else today)
             return self.send(dict(out,today=today))
+        if path=='/export.csv':return self.export()
         return self.serve_public(path)
+    def export(self):
+        """One saved day as a CSV download. Anything but exactly one valid, saved day gets an error status."""
+        try:days=parse_qs(urlsplit(self.path).query,max_num_fields=10).get('day',[])
+        except ValueError:days=[]
+        try:
+            if len(days)!=1 or not re.fullmatch('[0-9]{4}-[0-9]{2}-[0-9]{2}',days[0]):raise ValueError
+            dt.date.fromisoformat(days[0])
+        except ValueError:return self.send(dict(error='Use exactly one day, as /export.csv?day=YYYY-MM-DD.'),code=400)
+        # Two exports at a time, so a crowd of downloads cannot starve the counting.
+        if not EXPORTS.acquire(blocking=False):return self.send(dict(error='Busy. Try again in a moment.'),code=503,extra=[('Retry-After','5')])
+        try:
+            with contextlib.closing(db()) as con:data=daily.export(con,days[0],CAM,ROAD_LINKS,PLACES)
+        finally:EXPORTS.release()
+        if data is None:return self.send(dict(error=f'No counts saved for {days[0]}.'),code=404)
+        self.send(data,'text/csv; charset=utf-8',extra=[('Content-Disposition',f'attachment; filename="bandung-traffic-{days[0]}.csv"')])
 
 def stopped(*_):raise KeyboardInterrupt
 

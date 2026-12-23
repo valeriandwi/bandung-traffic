@@ -32,6 +32,14 @@ window.addEventListener('pagehide',Player.stop);
 window.addEventListener('pageshow',e=>{if(e.persisted)syncPlayer()});
 $('#help').onclick=()=>modal.showModal();
 $('#close').onclick=()=>modal.close();
+// The data panel opens from the help, from the daily report and directly at /atlas#data.
+const about=$('#data');
+document.querySelectorAll('.dataOpen').forEach(b=>b.onclick=()=>about.showModal());
+$('#dataClose').onclick=()=>about.close();
+$('#dataHelp').onclick=()=>{about.close();modal.showModal()};
+about.onclose=()=>{if(location.hash==='#data')history.replaceState(null,'',location.pathname+location.search)};
+const openFromHash=()=>{if(location.hash==='#data'&&!about.open)about.showModal()};
+openFromHash();addEventListener('hashchange',openFromHash);
 function currentTime(){return Date.now()/1000+offset}
 const FRESH=45, MAP_LIMIT=15*60, HISTORY_LIMIT=60*60, VOLUME_SECONDS=12;
 const ago=s=>s<90?tr('ago.s',{n:Math.max(0,Math.round(s))}):s<5400?tr('ago.m',{n:Math.round(s/60)}):tr('ago.h',{n:Math.round(s/3600)});

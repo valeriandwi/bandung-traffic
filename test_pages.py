@@ -2,7 +2,7 @@
 import http.client, json, re, shutil, subprocess, threading, unittest
 from pathlib import Path
 
-import traffic
+import daily, traffic
 
 WEB = Path(__file__).resolve().parent / 'site' / 'dist'
 KEY = re.compile(r"""data-i(?:-html|-aria|-title|-ph)?="([^"]+)"|\btr\('([^']+)'""")
@@ -74,6 +74,14 @@ class Routes(unittest.TestCase):
         # Until the commute page exists, / and the old camera link still show the map.
         self.assertEqual(self.get('/atlas?camera=5'), self.get('/atlas'))
         self.assertEqual(self.get('/?camera=5'), self.get('/atlas'))
+
+    def test_data_panel_explains_every_csv_column_and_has_its_openers(self):
+        status, body = self.get('/atlas')
+        self.assertIn('<dialog id="data"', body)
+        for column in daily.COLUMNS:
+            self.assertIn(f'<dt>{column}</dt><dd data-i="data.col.{column}">', body)
+        self.assertEqual(body.count('class="dataOpen"'), 2)  # the help dialog and the daily report
+        self.assertIn('id="dailyCsv"', body)
 
     def test_dictionary_is_served(self):
         self.assertEqual(self.get('/i18n.js')[0], 200)
