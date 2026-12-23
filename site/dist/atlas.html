@@ -66,9 +66,11 @@
 <h3 data-i="help.live.h"></h3><p data-i="help.live"></p>
 <h3 data-i="help.veh.h"></h3><p data-i="help.veh"></p>
 <h3 data-i="help.cond.h"></h3><p data-i="help.cond1"></p><p data-i="help.cond2"></p><p data-i="help.cond3"></p><p data-i="help.cond4"></p>
+<button class="dataOpen" data-i="data.title">Tentang data</button>
 </dialog>
 <dialog id="daily" aria-labelledby="dailyTitle"><div class="row"><h2 id="dailyTitle" data-i="daily.title">Lalu lintas harian</h2><button id="dailyClose" data-i="close">Tutup</button></div>
 <div class="row dailyPick"><select id="dailyDay" data-i-aria="day.aria"></select><div class="modeSwitch" role="group" data-i-aria="rank.aria"><button data-order="worst" class="on" aria-pressed="true" data-i="worst">Terburuk dulu</button><button data-order="best" aria-pressed="false" data-i="best">Terbaik dulu</button></div></div>
+<div class="row dailyTools"><a id="dailyCsv" class="button" download hidden data-i="csv.download">Unduh CSV</a><button class="dataOpen" data-i="data.title">Tentang data</button></div>
 <p id="dailyEmpty" hidden></p>
 <div id="dailyBody" hidden>
 <div class="dailyTotal"><strong id="dailyVehicles">—</strong><span data-i="daily.est">perkiraan kendaraan melintas</span></div>
@@ -77,5 +79,16 @@
 <ol id="dailyRoads" class="dailyRoads"></ol>
 <details><summary data-i="daily.how">Cara perkiraan dihitung</summary><p data-i="daily.how1"></p><p data-i="daily.how2"></p></details>
 </div></dialog>
+<dialog id="data" aria-labelledby="dataTitle"><div class="row"><h2 id="dataTitle" data-i="data.title">Tentang data</h2><button id="dataClose" data-i="close">Tutup</button></div>
+<h3 data-i="data.sampling.h"></h3><p data-i="data.sampling"></p>
+<h3 data-i="data.status.h"></h3><p data-i="data.status"></p>
+<h3 data-i="data.map.h"></h3><p data-i="data.map.age"></p><p data-i="data.map.light"></p><button id="dataHelp" data-i="data.help">Buka bantuan</button>
+<h3 data-i="data.offline.h"></h3><p data-i="data.offline"></p>
+<h3 data-i="data.counts.h"></h3><p data-i="data.counts"></p>
+<h3 data-i="data.changes.h"></h3><p data-i="data.changes"></p>
+<h3 data-i="data.csv.h"></h3><p data-i="data.csv"></p><dl><dt>date</dt><dd data-i="data.col.date"></dd><dt>hour_wib</dt><dd data-i="data.col.hour_wib"></dd><dt>camera</dt><dd data-i="data.col.camera"></dd><dt>camera_label</dt><dd data-i="data.col.camera_label"></dd><dt>street</dt><dd data-i="data.col.street"></dd><dt>landmark</dt><dd data-i="data.col.landmark"></dd><dt>latitude</dt><dd data-i="data.col.latitude"></dd><dt>longitude</dt><dd data-i="data.col.longitude"></dd><dt>minutes_sampled</dt><dd data-i="data.col.minutes_sampled"></dd><dt>counted_vehicles</dt><dd data-i="data.col.counted_vehicles"></dd><dt>counted_two_wheelers</dt><dd data-i="data.col.counted_two_wheelers"></dd><dt>counted_cars</dt><dd data-i="data.col.counted_cars"></dd><dt>counted_trucks</dt><dd data-i="data.col.counted_trucks"></dd><dt>counted_buses</dt><dd data-i="data.col.counted_buses"></dd><dt>estimated_vehicles_per_hour</dt><dd data-i="data.col.estimated_vehicles_per_hour"></dd><dt>most_common_status</dt><dd data-i="data.col.most_common_status"></dd><dt>status_readings</dt><dd data-i="data.col.status_readings"></dd></dl>
+<h3 data-i="data.credit.h"></h3><p data-i="data.credit"></p>
+<ul class="links"><li><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors (ODbL 1.0)</a></li><li><a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a></li><li><a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a></li></ul>
+</dialog>
 <script src="i18n.js"></script><script src="maplibre-gl.js"></script><script src="leaflet.js"></script><script src="leaflet.markercluster.js"></script><script src="labels.js"></script><script src="atlas.js"></script><script src="vehicles.js"></script><script src="hls.light.min.js"></script><script src="player.js"></script><script src="app.js"></script><script src="daily.js"></script>
 </body></html>

@@ -1,7 +1,7 @@
 'use strict';
 // Daily traffic: the service's estimate of vehicle crossings per day and roads ranked by congestion.
 (()=>{
-const box=document.querySelector('#daily'),pick=box.querySelector('#dailyDay');
+const box=document.querySelector('#daily'),pick=box.querySelector('#dailyDay'),csv=box.querySelector('#dailyCsv');
 const COLOR={moving:'#37de89',slow:'#ffb32c',heavy:'#ff4d48',stopped:'#bb1744'};
 const NAME={moving:tr('road.moving'),slow:tr('road.slow'),heavy:tr('road.heavy'),stopped:tr('road.stopped')};
 const TYPES={twoWheelers:tr('type.twoWheelers'),cars:tr('type.cars'),trucks:tr('type.trucks'),buses:tr('type.buses')};
@@ -16,10 +16,12 @@ const hours=list=>{
  for(const h of list.slice(1).concat(99)){if(h!==prev+1){spans.push(start===prev?`${String(start).padStart(2,'0')}:00`:`${String(start).padStart(2,'0')}:00–${String(prev+1).padStart(2,'0')}:00`);start=h}prev=h}
  return spans.join(', ');
 };
+const link=()=>csv.href='/export.csv?day='+encodeURIComponent(pick.value);
 function show(){
  const empty=!report||(!report.cameras&&!report.roads.length);
- box.querySelector('#dailyEmpty').hidden=!empty;box.querySelector('#dailyBody').hidden=empty;
+ csv.hidden=empty;box.querySelector('#dailyEmpty').hidden=!empty;box.querySelector('#dailyBody').hidden=empty;
  if(empty){box.querySelector('#dailyEmpty').textContent=report?tr('daily.none',{day:report.day}):tr('daily.err');return}
+ link();
  box.querySelector('#dailyVehicles').textContent=fmt(report.vehicles);
  box.querySelector('#dailyScope').textContent=tr('daily.scope',{cams:report.cameras,h:report.hours.length,hours:hours(report.hours),n:fmt(report.congestionReadings)});
  box.querySelector('#dailyTypes').innerHTML=Object.entries(report.byType).map(([k,v])=>`<span>${TYPES[k]}<b>${fmt(v)}</b></span>`).join('');
@@ -79,6 +81,6 @@ async function load(day,opening=false){
 }
 document.querySelector('#dailyOpen').onclick=()=>{box.showModal();load(pick.value,true)};
 box.querySelector('#dailyClose').onclick=()=>box.close();
-pick.onchange=()=>load(pick.value);
+pick.onchange=()=>{link();load(pick.value)};
 box.querySelectorAll('[data-order]').forEach(b=>b.onclick=()=>{order=b.dataset.order;box.querySelectorAll('[data-order]').forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',x===b)});show()});
 })();

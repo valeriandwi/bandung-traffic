@@ -51,7 +51,7 @@ sudo systemctl show bandung-vps -p MemoryCurrent -p NRestarts
 
 ## Public dashboard with an HTTPS reverse proxy
 
-Keep Python bound to loopback. Forward the entire site, including `/live/`, `/daily` and `/status`, to the same service. For example, replace the domain below with your hostname and set `ATLAS_ORIGINS=https://traffic.example.com` in `/etc/bandung-vps.conf`. Restart the service after changing the environment. A Caddy site can use this configuration.
+Keep Python bound to loopback. Forward the entire site, including `/live/`, `/daily`, `/export.csv` and `/status`, to the same service. For example, replace the domain below with your hostname and set `ATLAS_ORIGINS=https://traffic.example.com` in `/etc/bandung-vps.conf`. Restart the service after changing the environment. A Caddy site can use this configuration.
 
 ```caddyfile
 traffic.example.com {

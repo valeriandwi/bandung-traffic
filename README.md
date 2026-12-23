@@ -71,6 +71,8 @@ Serve the dashboard, live feeds and reports from the same origin. A static uploa
 
 The dashboard is read-only. It offers live playback, current readings and the daily report. The service listens on 127.0.0.1. Keep port 8765 private.
 
+**CSV export.** `/export.csv?day=YYYY-MM-DD` downloads one saved day (today is partial), with no sign-in. A missing, malformed, repeated or unsaved day gets a 400 or 404 and a JSON error. One row per camera and hour in which it was sampled; skipped cameras are left out. Columns, always in English: `date`, `hour_wib`, `camera`, `camera_label`, `street`, `landmark`, `latitude`, `longitude`, `minutes_sampled`, `counted_vehicles`, `counted_two_wheelers`, `counted_cars`, `counted_trucks`, `counted_buses`, `estimated_vehicles_per_hour`, `most_common_status`, `status_readings`. The `counted_*` columns are what the camera saw. The estimate is counted ÷ video seconds × 3600 with the report's rule (at least 12 seconds of video in the hour), and is empty otherwise. On a tie the more congested status is shown. Text starting with `=`, `+`, `-` or `@` gets a leading `'`. The file is UTF-8 with a byte order mark. The dashboard offers it in the daily report, and explains the data under "About the data" (`/atlas#data`).
+
 ## Sample clips
 
 The optional clips below are for offline tests and benchmarks only. The dashboard does not serve them. Tests that require a missing clip are skipped.
