@@ -134,6 +134,7 @@ TWO_WHEEL_SCORE=.10
 RIDER_SCORE=.09
 RIDERS=True
 RIDER_SPEED=1.0
+REPEAT_SECONDS=.45
 BIG_VEHICLE=2.2
 
 class Detections(list):
@@ -143,6 +144,20 @@ class Detections(list):
         self.bikes=set()
         self.large=set()
         self.confirmed=set()
+
+class LineHits(Detections):
+    """Fresh detections around the counting line, plus boxes elsewhere that were only followed."""
+    def __init__(self,found,followed):
+        super().__init__()
+        self.extend(found)
+        self.bikes,self.large,self.confirmed=set(found.bikes),set(found.large),set(found.confirmed)
+        self.extend(b for b in followed if not any(overlap(a,b)>.3 for a in found))
+        self.followed=range(len(found),len(self))
+
+def overlap(a,b):
+    w=min(a[0]+a[2]/2,b[0]+b[2]/2)-max(a[0]-a[2]/2,b[0]-b[2]/2)
+    h=min(a[1]+a[3]/2,b[1]+b[3]/2)-max(a[1]-a[3]/2,b[1]-b[3]/2)
+    return 0. if w<=0 or h<=0 else w*h/(a[2]*a[3]+b[2]*b[3]-w*h)
 
 def angkots_as_cars(hits,car_scores):
     """Compare heavy candidates with the median car footprint at similar road depth."""
@@ -203,6 +218,15 @@ def decode(rows,dw,dh,sparse=False):
     return out
 
 DETECTORS={'original':('yolo11n.onnx',640,640),'fast':('rect512.onnx',512,384)}
+# The fast model at the same scale on a quarter of the picture, for quick looks around the counting line.
+LINE_MODEL=('line256.onnx',256,192)
+
+def letterbox(image,buffer,blob,dw,dh,lift=False):
+    cv2.resize(image,(dw,dh),dst=buffer[:dh,:dw])
+    if lift:
+        view=buffer[:dh,:dw]
+        cv2.LUT(view,SHADOW_LUT,dst=view)
+    np.multiply(buffer[:,:,::-1].transpose(2,0,1),np.float32(1/255.),out=blob[0])
 
 # Concave shadow lift with a taper at the highlights. Black and white stay fixed.
 def shadow_curve():
@@ -223,15 +247,15 @@ def night_settings(frame,source_time):
 
 class Detector:
     def __init__(self,shared=None,provider='CPUExecutionProvider',threads=3,profile='original'):
-        self.buffer=None
+        self.buffer=self.line_buffer=None
         self.profile=shared.profile if shared is not None else profile
         if shared is not None:
-            self.session,self.key=shared.session,shared.key
+            self.session,self.key,self.line_session=shared.session,shared.key,shared.line_session
             self.width,self.height=shared.width,shared.height
             return
         filename,self.width,self.height=DETECTORS[self.profile]
         model=str(ROOT/filename)
-        self.session=None
+        self.session=self.line_session=None
         try:
             import onnxruntime as ort
             opts=ort.SessionOptions()
@@ -243,6 +267,8 @@ class Detector:
             if model_input.shape!=[1,3,self.height,self.width]:
                 raise ValueError(f'Incorrect input size for {filename}')
             self.key=model_input.name
+            if self.profile=='fast':
+                self.line_session=ort.InferenceSession(str(ROOT/LINE_MODEL[0]),sess_options=opts,providers=[provider])
         except ImportError:
             self.net=cv2.dnn.readNetFromONNX(model)
     def __call__(self,frame,rotation=None,*,lift=False):
@@ -257,12 +283,8 @@ class Detector:
         if self.last_size!=(dw,dh):
             self.buffer.fill(114)
             self.last_size=(dw,dh)
-        cv2.resize(frame,(dw,dh),dst=self.buffer[:dh,:dw])
-        if lift:
-            image=self.buffer[:dh,:dw]
-            cv2.LUT(image,SHADOW_LUT,dst=image)
         blob=self.blob
-        np.multiply(self.buffer[:,:,::-1].transpose(2,0,1),np.float32(1/255.),out=blob[0])
+        letterbox(frame,self.buffer,blob,dw,dh,lift)
         if self.session:
             rows=self.session.run(None,{self.key:blob})[0][0].T
         else:
@@ -277,6 +299,34 @@ class Detector:
         hits=decode(proposals,dw,dh,sparse=rotation is not None)
         if rotation is not None:rotation.refine(frame,hits)
         return hits
+    def near_line(self,frame,center,followed,rotation=None,*,lift=False):
+        """Detect again only around the counting line, at the same scale as the whole picture.
+
+        Costs about a quarter of a full detection. Boxes elsewhere keep their followed positions.
+        """
+        if self.line_session is None:return followed
+        width,height=LINE_MODEL[1:]
+        H,W=frame.shape[:2]
+        factor=min(self.width/W,self.height/H)
+        w,h=min(W,int(width/factor)),min(H,int(height/factor))
+        left=int(min(max(0,center[0]*W-w/2),W-w))
+        top=int(min(max(0,center[1]*H-h/2),H-h))
+        if self.line_buffer is None:
+            self.line_buffer=np.empty((height,width,3),np.uint8)
+            self.line_blob=np.empty((1,3,height,width),np.float32)
+        self.line_buffer.fill(114)
+        dw,dh=min(width,round(w*factor)),min(height,round(h*factor))
+        letterbox(frame[top:top+h,left:left+w],self.line_buffer,self.line_blob,dw,dh,lift)
+        rows=self.line_session.run(None,{self.key:self.line_blob})[0][0].T
+        rows=rows[rows[:,4:].max(axis=1)>.04]
+        # A vehicle cut off by the window has a wrong centre. Leave it to the full detection.
+        x,y,bw,bh=rows[:,:4].T
+        rows=rows[((x-bw/2>2)|(left==0))&((x+bw/2<dw-2)|(left+w>=W))
+                  &((y-bh/2>2)|(top==0))&((y+bh/2<dh-2)|(top+h>=H))]
+        rows[:,:2]+=[left*factor,top*factor]
+        found=decode(rows,max(1,round(W*factor)),max(1,round(H*factor)),sparse=rotation is not None)
+        if rotation is not None:rotation.refine(frame,found)
+        return LineHits(found,followed)
 
 class Counter:
     """Match short vehicle tracks by predicted center and size.
@@ -310,7 +360,7 @@ class Counter:
     @staticmethod
     def observe(track,hits,j):
         # A propagated box is useful for motion, but adds no new class evidence.
-        if isinstance(hits,live.FlowHits):return
+        if isinstance(hits,live.FlowHits) or isinstance(hits,LineHits) and j in hits.followed:return
         k,p=hits[j][4:]
         track['classes'][k]+=p
         track['support'][k]+=1
@@ -348,6 +398,8 @@ class Counter:
             if side!=direction:continue
             dt,dx=abs(when-t),abs(at-u)
             if dt<.16 and dx<min(gap,g):return True
+            # Frequent looks at the line often give the rider and the bike a track each.
+            if self.rotation is not None and dt<REPEAT_SECONDS and dx<2*max(gap,g):return True
             # In glare, a rider and the bike can have displaced centres. Only
             # merge simultaneous boxes or a weak trailing fragment of a track.
             if self.night and dx<1.9*min(gap,g):
@@ -606,12 +658,13 @@ def segments(i,mode,model,external=None,sink=None):
                     decoded+=1
                     if fast:
                         hits=fast.step(model,check_bikes,frame,rate,False,None if learning else tracker.near_gate,
-                                       night=night and not learning,lift=lift)
+                                       night=night and not learning,lift=lift,
+                                       line=tracker.start+tracker.axis/2 if rotation is not None else None)
                     else:
                         options={'rotation':rotation} if rotation is not None else {}
                         if lift:options['lift']=True
                         hits=model(frame,**options)
-                    if collector and rotation is not None and isinstance(hits,Detections):
+                    if collector and rotation is not None and type(hits) is Detections:
                         collector.offer(CAM[i]['id'],night,frame,model.raw)
                     if calibrated:tracker.step(elapsed,hits,model.raw)
                     else:

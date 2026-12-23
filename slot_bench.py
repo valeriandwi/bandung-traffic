@@ -59,6 +59,7 @@ def main():
         def __call__(s,frame,**kwargs):
             calls[s.i]=calls.get(s.i,0)+1
             return s.model(frame,**kwargs)
+        def near_line(s,*args,**kwargs):return s.model.near_line(*args,**kwargs)
         @property
         def raw(s):return s.model.raw
 

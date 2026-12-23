@@ -8,6 +8,7 @@
 !server-lines.json
 !yolo11n.onnx
 !rect512.onnx
+!line256.onnx
 !LICENSE
 !site/
 !site/dist/

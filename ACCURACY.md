@@ -8,6 +8,7 @@ These measurements describe small samples from specific cameras. Performance var
 | --- | --- | --- |
 | Cars on two general cameras, by eye | 2 clips of about 15 s, 7 cars | 7 of 7 counted, no extras |
 | Motorcycles on the same two cameras, by eye | same clips, about 33 motorcycles | about 8 counted (about 1 in 4) |
+| Motorcycles on 26 rotation cameras, by eye | 23 December 2026, 26 clips of 14 to 28 s, 294 motorcycles | 117 found before the quick looks at the line, 169 after, extras rose from 18 to 32 |
 | Motorcycles on the Antapani test clip, earlier single-line check | 40 s, 53 reviewed motorcycles | 0 before the rider rule, 26 after with 3 extras on the selected-camera settings |
 | Motorcycles on the Antapani test clip, general counter on both lines | 40 s, 53 reviewed crossings | 25 matched before, 37 after, extras rose from 2 to 5 |
 | Motorcycles on the Antapani test clip, historical run of Antapani's own model | 40 s, 53 reviewed motorcycles | 44 matched, 7 extras, 9 missed |
@@ -26,6 +27,21 @@ The motion model was fit using the 60-second Antapani training clip with 116 rev
 | Updated | 12–17 | 92.2% | 25.2% | 39.6% |
 
 Each run started zero to seven source frames into the clip. Across the eight replays there were 75 matches and 3 extras before, then 107 matches and 9 extras. These are repeated measurements of the same 53 events. The benchmark uses the general tracker on both lines, optical flow, a three-frame detector interval with rechecks near the far line and a reset every 12 seconds. Predictions match once on the same line within 0.35 seconds. The replay excludes gaps between live visits and does not measure the dedicated Antapani classifier.
+
+### Quick looks at the counting line
+
+Between full detections, rotation detects again only around the counting line (see [the settings](docs/DETAILS.md#detector-settings)). Crossings on 26 random cameras were counted by eye from a picture of the line over time, before any version ran on them. The clips were recorded on 23 December 2026 from 09:27 to 09:28, in daylight. The rule against counting a rider and a bike twice was tuned on the first 16 cameras only.
+
+| | Motorcycles found | Extras | Cars, trucks and buses counted |
+| --- | ---: | ---: | ---: |
+| 16 cameras used for tuning, before | 78 of 186 (42%) | 11 | 40 of 53 |
+| 16 cameras used for tuning, after | 104 of 186 (56%) | 22 | 48 of 53 |
+| 10 other cameras, before | 39 of 108 (36%) | 7 | 39 of 58 |
+| 10 other cameras, after | 65 of 108 (60%) | 10 | 42 of 58 |
+
+A match is on the same line within 0.7 seconds and 30% of its length. One reviewer counted, so dense groups are approximate. Vehicles are totals per camera, not matched one by one. Many of the remaining misses are small, dark or hidden behind other vehicles. Night counts were not checked.
+
+Congestion was compared on 138 clips labeled by eye, from the morning rush, mid-morning and the evening. Readings within the label rose from 96 of 112 to 105 of 120, because 8 more cameras had enough tracks for a reading. On one clip replayed on an Apple M1, a slot went from 0.095 to 0.137 CPU core.
 
 ### Buses and trucks
 
