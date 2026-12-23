@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")"
 export PATH="/usr/local/bin:/opt/homebrew/bin:$PATH"
 if curl -fsS --max-time 2 http://127.0.0.1:8765/status 2>/dev/null | grep '"states"' >/dev/null; then
-  open http://127.0.0.1:8765/
+  open http://127.0.0.1:8765/atlas
   exit 0
 fi
 if python3 -c "import cv2, requests, scipy, numpy, onnxruntime, psutil; assert tuple(map(int,cv2.__version__.split('.')[:2])) >= (4,10)" 2>/dev/null; then

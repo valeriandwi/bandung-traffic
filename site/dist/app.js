@@ -34,7 +34,6 @@ $('#help').onclick=()=>modal.showModal();
 $('#close').onclick=()=>modal.close();
 function currentTime(){return Date.now()/1000+offset}
 const FRESH=45, MAP_LIMIT=15*60, HISTORY_LIMIT=60*60, VOLUME_SECONDS=12;
-const ago=s=>s<90?Math.max(0,Math.round(s))+' s':s<5400?Math.round(s/60)+' min':Math.round(s/3600)+' h';
 // Keep the last usable sample across polling gaps and the start of the next turn.
 // Only video timestamps determine expiry. Receiving the same row never extends it.
 const lastReadings=new Map();
@@ -69,12 +68,12 @@ function showPrevious(i,current){
  const show=r&&!current.counts&&age>=-10&&age<=HISTORY_LIMIT;
  hide('#previousReading',!show);
  if(!show)return;
- const bits=['Last reading',ago(age)+' ago'];
+ const bits=[tr('last.reading'),ago(age)];
  const road=r.road,roadAge=currentTime()-road?.observed;
  if(roadKey[road?.level]&&roadAge>=-10&&roadAge<=HISTORY_LIMIT){
-  bits.push(roadKey[road.level][0]+' ('+ago(roadAge)+' ago)');
+  bits.push(roadKey[road.level][0]+' ('+ago(roadAge)+')');
  }
- if(r.seconds>=VOLUME_SECONDS)bits.push(trafficAt(i,r).rate+' crossings/min');
+ if(r.seconds>=VOLUME_SECONDS)bits.push(tr('per.min',{n:trafficAt(i,r).rate}));
  text('#previousReading',bits.join(' · '));
 }
 function trafficAt(i,r=reading(i)){
@@ -83,9 +82,9 @@ function trafficAt(i,r=reading(i)){
  const rate=usable&&r.seconds>=VOLUME_SECONDS?(total?Math.max(1,Math.round(total*60/r.seconds)):0):null;
  const tier=rate===null||rate===0?0:rate<20?1:rate<50?2:3;
  const color=['#959da6','#58e1af','#ffb547','#ff7069'][tier];
- const desc=rate===null?'No rate':!total?'No crossings':['','Low volume','Moderate','High volume'][tier];
+ const desc=rate===null?tr('no.rate'):!total?tr('no.crossings'):['',tr('vol.low'),tr('vol.mid'),tr('vol.high')][tier];
  const time=usable&&r.stamp?r.stamp.slice(0,10)+' '+r.stamp.slice(11,16)+' WIB':'';
- const note=(rate===null?'No rate':rate+' crossings/min')+(held?' · '+age+' ago':time?' · '+time:'');
+ const note=(rate===null?tr('no.rate'):tr('per.min',{n:rate}))+(held?' · '+age:time?' · '+time:'');
  return {rate,color,tier,desc,held,age,note,usable}
 }
 function updateRegionCount(){
@@ -105,15 +104,15 @@ const activity={
 function dashboard(){
  const eligible=cams.map((_,i)=>i).filter(i=>inRegion(i)&&!cams[i].external);
  const measured=eligible.filter(activity.measured);
- text('#scope',eligible.length?'Camera activity · '+eligible.length:'Provider cameras');
+ text('#scope',eligible.length?tr('activity.n',{n:eligible.length}):tr('providers'));
  for(const b of document.querySelectorAll('[data-directory]')){
   const key=b.dataset.directory;
   const count=key==='measured'?measured.length:eligible.filter(activity[key]).length;
   b.querySelector('b').textContent=connected?count:'—';
   b.disabled=!connected||!eligible.length;
  }
- text('#capacity',!eligible.length?'Live video only':connected?
-  eligible.filter(offline).length+' offline · '+measured.filter(i=>reading(i).status==='held').length+' from earlier visits':'');
+ text('#capacity',!eligible.length?tr('capacity.video'):connected?
+  tr('capacity',{off:eligible.filter(offline).length,held:measured.filter(i=>reading(i).status==='held').length}):'');
  const box=$('#readings');
  const ids=measured.map(i=>({i,time:reading(i).sourceTime})).sort((a,b)=>b.time-a.time).slice(0,6).map(item=>item.i);
  const buttons=new Map(Array.from(box.children,b=>[Number(b.dataset.i),b]));
@@ -126,8 +125,8 @@ function dashboard(){
   }
   if(box.children[pos]!==b)box.insertBefore(b,box.children[pos]||null);
   const road=roadMode&&condition(i),v=trafficAt(i);
-  b.querySelector('small').textContent=ago(road?road.age:currentTime()-reading(i).sourceTime)+' ago';
-  b.querySelector('b').textContent=offline(i)?'Offline':road?road.text:v.rate!==null?v.rate+'/min':sum(reading(i).counts)+' crossings';
+  b.querySelector('small').textContent=ago(road?road.age:currentTime()-reading(i).sourceTime);
+  b.querySelector('b').textContent=offline(i)?tr('offline'):road?road.text:v.rate!==null?tr('rate.short',{n:v.rate}):tr('n.crossings',{n:sum(reading(i).counts)});
   b.style.setProperty('--tone',road?.color||v.color);
  }
  while(box.children.length>ids.length)box.lastChild.remove();
@@ -139,17 +138,17 @@ function list(){
   if(!inRegion(i)||!passes(i)||![c.cctv_name,c.dinas,c.region,roadLinks[i]?.name].join(' ').toLowerCase().includes(q))return false;
   return filter==='all'||filter==='saved'&&saved.has(i)||activity[filter]?.(i)
  });
- text('#found',ids.length+(ids.length===1?' camera':' cameras'));
+ text('#found',ids.length===1?tr('found.1',{n:1}):tr('found.n',{n:ids.length}));
  const box=$('#list');box.replaceChildren();
  for(const i of ids){
   const b=document.createElement('button'),s=document.createElement('span');
   b.textContent=(saved.has(i)?'★ ':'')+title(i);
   const road=roadMode&&condition(i),v=trafficAt(i);
-  const label=offline(i)?'Offline':road?road.text:v.rate!==null?v.rate+'/min':'';
-  s.textContent=[roadLinks[i]?.name||cams[i].region,label,road?.held?ago(road.age)+' ago':!road&&v.held?v.age+' ago':'',mapped(i)?'':'No coordinates'].filter(Boolean).join(' · ');
+  const label=offline(i)?tr('offline'):road?road.text:v.rate!==null?tr('rate.short',{n:v.rate}):'';
+  s.textContent=[roadLinks[i]?.name||cams[i].region,label,road?.held?ago(road.age):!road&&v.held?v.age:'',mapped(i)?'':tr('no.coords')].filter(Boolean).join(' · ');
   b.append(s);b.onclick=()=>choose(i);box.append(b)
  }
- if(!ids.length)box.textContent='No cameras match this filter.';
+ if(!ids.length)box.textContent=tr('list.none');
 }
 function dropdown(on){hide('.dropdown',!on);if(on)list()}
 $('#region').onchange=()=>{
@@ -184,32 +183,32 @@ function choose(i){
 function render(){
  updateRegionCount();dashboard();
  const cam=cams[id],r=reading(id),volume=trafficAt(id),counts=r.counts;
- text('#provider',cam.region==='Kota Bandung'?'Pelindung Bandung':cam.region+' · Open player');
+ text('#provider',cam.region==='Kota Bandung'?'Pelindung Bandung':cam.region+' · '+tr('open.player'));
  $('#provider').href=cam.source||'https://pelindung.bandung.go.id/';
  text('#agency',cams[id].dinas+'  /  CCTV');text('#name',title(id));text('#save',saved.has(id)?'★':'☆');
- text('#coords',mapped(id)?at(id).reverse().map(v=>v.toFixed(5)).join(', '):'Coordinates unavailable');
+ text('#coords',mapped(id)?at(id).reverse().map(v=>v.toFixed(5)).join(', '):tr('coords.none'));
  hide('#center',!mapped(id));
  showPrevious(id,r);
- text('#when',cam.external?'Provider video only':counts&&r.stamp?'Last reading · '+r.stamp.slice(0,10)+' · '+r.stamp.slice(11,19)+' WIB':offline(id)?'Camera unavailable':lastReadings.has(id)?'No current reading':'Awaiting next traffic reading');
+ text('#when',cam.external?tr('when.provider'):counts&&r.stamp?tr('when.last',{day:r.stamp.slice(0,10),time:r.stamp.slice(11,19)}):offline(id)?tr('cam.unavailable'):lastReadings.has(id)?tr('when.none'):tr('when.wait'));
  hide('#volumeCard',!counts);
  if(counts){
   text('#rate',volume.rate===null?'—':volume.rate);
-  text('#level',volume.rate===null?'Sampling':volume.desc);
+  text('#level',volume.rate===null?tr('sampling'):volume.desc);
   $('#volumeCard').style.setProperty('--volume',volume.color);
   $('#volumeCard').dataset.tier=String(volume.tier);
  }
  hide('#stats',!counts);if(counts){
-  text('#total',sum(counts));text('#duration',r.seconds+' s measured');
-  const names=['Two-wheelers','Cars','Trucks','Buses'];
+  text('#total',sum(counts));text('#duration',tr('measured.s',{n:r.seconds}));
+  const names=[tr('type.twoWheelers'),tr('type.cars'),tr('type.trucks'),tr('type.buses')];
   $('tbody').innerHTML=names.map((n,j)=>'<tr><td>'+n+'</td><td>'+(counts[j]+counts[j+4])+'</td></tr>').join('');
-  text('#caption','Estimates update on scheduled visits. Dense traffic can hide vehicles.')
+  text('#caption',tr('caption'))
  }
  const shown=cams.map((_,i)=>i).filter(i=>mapped(i)&&inRegion(i));
  // The key ignores the congestion filter, so its tags don't move under the pointer.
  hide('#offlineKey',!shown.some(offline));
  hide('#heldKey',!shown.some(faded));
- text('#coverage',shown.filter(i=>trafficAt(i).usable).length+' measured');
- text('#samplePeriod','Latest traffic readings');
+ text('#coverage',tr('coverage',{n:shown.filter(i=>trafficAt(i).usable).length}));
+ text('#samplePeriod',tr('period'));
  showRoads();
 }
 async function call(path){
@@ -252,4 +251,4 @@ async function start(){
  hide('#overview',open);hide('#cameraDetail',!open);
  render();setPanel(true);initMap();refreshStatus();
 }
-start().catch(e=>{console.error(e);hide('#notice',false);text('#notice','Could not load the atlas. Refresh the page.')});
+start().catch(e=>{console.error(e);hide('#notice',false);text('#notice',tr('load.err'))});

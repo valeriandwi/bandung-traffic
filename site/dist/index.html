@@ -1,81 +1,37 @@
 <!doctype html>
-<html lang="en"><head>
+<html lang="id"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101112">
-<title>Bandung · Traffic Atlas</title>
- <link rel="stylesheet" href="maplibre-gl.css"><link rel="stylesheet" href="leaflet.css"><link rel="stylesheet" href="MarkerCluster.css"><link rel="stylesheet" href="styles.css">
+<title data-i="commute.title">Lalu Lintas Bandung · Macet sekarang</title>
+<meta name="description" data-i-content="commute.desc" content="Jalan mana di Bandung yang macet sekarang, dari kamera CCTV kota. Cek sebelum berangkat.">
+<link rel="stylesheet" href="commute.css">
 </head><body>
-<header><div class="brand"><svg width="35" height="35" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="4"><path d="M2 29 15 6h6L8 29zm13 0L25 12l9 17H22l4-7"/></svg>Bandung<span>Traffic Atlas</span></div>
-<div class="group"><time id="clock"></time><button id="dailyOpen" class="circle wide">Daily</button><button id="help" aria-label="About this dashboard" class="circle">?</button></div></header>
-<main><div id="map" aria-label="Bandung CCTV map"></div><div id="mapTags" role="group" aria-label="Traffic volume and congestion"></div><div id="notice" hidden></div>
-<div id="explore">
-<div class="search"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="query" type="search" placeholder="Search streets or cameras" aria-label="Search streets or cameras"><button id="listToggle" title="Browse all cameras">523</button></div>
-<div class="regions"><label for="region">Source</label><select id="region" aria-label="Filter by source">
-<option value="">Bandung Raya · 464</option><option value="Kota Bandung">Pelindung · 377</option><option value="Kabupaten Bandung">Kab. Bandung · 12</option><option value="Bandung Barat">Bandung Barat · 58</option><option value="Kota Cimahi">Cimahi · 17</option>
-</select></div>
-<div class="dropdown" hidden><div class="row"><strong id="found"></strong><button id="done">Close</button></div><div id="filters"><button data-f="all" class="on">All</button><button data-f="saved">Saved</button><button data-f="measured">Measured</button><button data-f="counting">Counting now</button><button data-f="queued">On queue</button><button data-f="failed">Offline</button></div><div id="list"></div><small>500 mapped · 23 directory only</small></div>
+<div class="page">
+<header>
+<h1 class="brand"><svg width="30" height="30" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true"><path d="M2 29 15 6h6L8 29zm13 0L25 12l9 17H22l4-7"/></svg><span data-i="commute.name">Lalu Lintas Bandung</span></h1>
+<div class="actions"><div class="lang" role="group" data-i-aria="lang.aria"><button data-lang="id">ID</button><button data-lang="en">EN</button></div><a class="link" id="fullMap" href="/atlas" data-i="fullmap">Peta lengkap</a></div>
+</header>
+<main>
+<!-- A route search box can go here later. -->
+<div id="route"></div>
+<div class="find"><label class="sr" for="q" data-i="q.label">Cari jalan atau tempat</label><input id="q" type="search" autocomplete="off" data-i-ph="q.label" placeholder="Cari jalan atau tempat"></div>
+<section aria-labelledby="listTitle">
+<h2 id="listTitle" data-i="jam.h">Macet sekarang</h2>
+<p id="summary" class="muted"></p>
+<div id="board" aria-busy="true"><p class="note" role="status" data-i="jam.loading">Memuat data lalu lintas…</p></div>
+</section>
+</main>
+<footer class="muted" data-i="footer">Data dari CCTV kota, diperbarui tiap beberapa menit.</footer>
 </div>
-<div class="nav"><button id="city">City view</button><button id="locate" title="Center on camera" aria-label="Center on camera"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg></button><button id="tilt" class="on">3D</button><button id="plus" aria-label="Zoom in">+</button><button id="minus" aria-label="Zoom out">−</button><button id="openPanel" hidden title="Open dashboard">Dashboard</button></div>
-<section class="key" aria-label="CCTV traffic layers">
-<div class="keyTitle"><div class="modeSwitch" role="group" aria-label="Traffic layer"><button data-layer="roads" class="on" aria-pressed="true">Congestion</button><button data-layer="volume" aria-pressed="false">Volume</button></div><button id="vehicleToggle" aria-pressed="true">Vehicles on</button><span id="vehicleCount" aria-live="off"></span><button id="tagToggle" aria-pressed="true">Labels on</button></div>
-<div id="roadLegend" class="swatches" role="group" aria-label="Show only cameras with this congestion"><button data-status="moving" aria-pressed="false"><i></i>Moving <b></b></button><button data-status="slow" aria-pressed="false"><i></i>Slow <b></b></button><button data-status="heavy" aria-pressed="false"><i></i>Heavy <b></b></button><button data-status="stopped" aria-pressed="false"><i></i>Stopped <b></b></button><button id="clearStatuses" aria-label="Clear congestion filter" hidden>Clear</button></div>
-<div class="swatches" id="countLegend" hidden aria-label="Crossings per minute"><span><i></i>1–19</span><span><i></i>20–49</span><span><i></i>50+</span><span><i></i>N/A</span></div>
-<div class="offlineKey" id="volumeKey" hidden><i></i>Dashed · volume in vehicles/min</div>
-<div class="offlineKey" id="offlineKey" hidden><img id="offlineGlyph" alt="">Camera unavailable</div>
-<div class="offlineKey heldKey" id="heldKey" hidden><i></i>Faded · earlier reading, up to 15 min</div>
-<div class="keySource"><span id="samplePeriod"></span><span id="coverage"></span></div>
-</section>
-<aside aria-label="Traffic dashboard">
-<button id="closePanel" class="panelClose" title="Close panel" aria-label="Close panel">×</button>
-<section id="network" aria-label="Camera activity">
- <div class="networkTop"><strong id="scope">Camera activity</strong></div>
- <div id="networkStats"><div><button data-directory="measured" title="Cameras with a live or last reading on the map"><b id="recent">—</b>Measured</button></div><div><button data-directory="counting" title="Cameras analyzing video in their turn right now"><b id="counting">—</b>Counting now</button></div><div><button data-directory="queued" title="Cameras waiting for their next turn"><b id="pending">—</b>On queue</button></div></div>
- <p id="capacity"></p>
-</section>
-<section id="overview">
- <label>Latest readings</label>
- <div id="readings"></div>
- <p id="overviewHint">Choose a street on the map or search for a camera to watch live video.</p>
-</section>
-<div id="cameraDetail" hidden>
-<button id="backToReadings">‹ Latest readings</button>
-<div class="row"><label id="agency"></label><button id="save" title="Save camera" aria-label="Save camera">☆</button></div>
-<h1 id="name"></h1>
-<div class="row meta"><span id="coords"></span><button id="center">Locate</button></div>
+<dialog id="sheet" aria-labelledby="sheetName"><div class="sheetBody">
+<div class="sheetTop"><div class="grab" aria-hidden="true"></div>
+<div class="sheetHead"><div><h2 id="sheetName"></h2><p id="sheetWhere" class="muted"></p></div><button id="sheetClose" class="x" data-i-aria="close" aria-label="Tutup">×</button></div></div>
 <div id="picture">
-<iframe id="viewer" hidden title="Cimahi Smart City player" referrerpolicy="no-referrer" allow="autoplay; fullscreen" sandbox="allow-scripts allow-same-origin" allowfullscreen></iframe>
-<video hidden playsinline muted autoplay controls preload="none" aria-label="Live street camera"></video>
-<div id="blank" hidden><img id="unavailableIcon" width="44" height="44" alt="" hidden><span id="playerMessage" role="status"></span><button id="retryVideo" hidden>Retry video</button></div>
-<span class="tag" id="badge" hidden>Live</span>
+<iframe id="viewer" hidden data-i-title="player.title" referrerpolicy="no-referrer" allow="autoplay; fullscreen" sandbox="allow-scripts allow-same-origin" allowfullscreen></iframe>
+<video hidden playsinline muted autoplay controls preload="none" data-i-aria="video.aria"></video>
+<div id="blank" hidden><img id="unavailableIcon" width="44" height="44" alt="" hidden><span id="playerMessage" role="status"></span><button id="retryVideo" hidden data-i="retry">Coba video lagi</button></div>
+<span id="badge" hidden data-i="live">Langsung</span>
 </div>
-<div class="row meta"><span id="when"></span></div>
-<div id="previousReading" hidden></div>
-<section id="roadCard" hidden aria-label="CCTV congestion estimate">
-<div class="roadHead"><strong id="roadLevel"></strong><span id="roadTime"></span></div>
-<div id="roadName"></div><div id="roadDetail"></div></section>
-<div id="volumeCard" hidden><div class="volNumbers"><strong id="rate"></strong><span>crossings / min</span><b id="level"></b></div><div class="volBar"><i></i><i></i><i></i></div></div>
-<div id="stats">
-<div class="row metric"><div><label>Vehicle crossings</label><div id="total">—</div></div><div id="duration"></div></div>
-<table><thead><tr><th>Vehicle type</th><th>Total</th></tr></thead><tbody></tbody></table>
-<p id="caption"></p></div>
-<div class="credit"><a id="provider" href="https://pelindung.bandung.go.id/" target="_blank" rel="noopener">Pelindung Bandung</a><span>·</span><a href="https://isolabandung.or.id/cctv" target="_blank" rel="noopener">Isola directory</a></div></div></aside></main>
-<dialog><div class="row"><h2>Traffic Atlas</h2><button id="close">Close</button></div>
-<p>Choose a point on the map or search the city directory. Drag to pan, scroll to zoom and right-drag to rotate. In Congestion mode the short colored sections show local camera estimates. Solid lines show movement and queues. Dashed lines show crossings per minute when movement data is missing or delayed. Volume mode keeps the yellow street map and shows crossings per minute on camera markers. Building heights are approximate. In Congestion mode, choose Moving, Slow, Heavy or Stopped in the legend to show only those cameras. You can choose more than one.</p>
-<h3>Bandung Raya sources</h3>
-<p>The <a href="https://isolabandung.or.id/cctv" target="_blank" rel="noopener">Isola directory</a> links to Pelindung, <a href="https://dishub.bandungkab.go.id/cctv/" target="_blank" rel="noopener">Bandung Regency</a>, <a href="https://atcs.bandungbaratkab.go.id/" target="_blank" rel="noopener">West Bandung</a> and <a href="https://smartcity.cimahikota.go.id/cctv" target="_blank" rel="noopener">Cimahi</a>. Its own cameras are in development. Cimahi uses a separate player without local counts. The list includes cameras without reliable coordinates. Availability changes.</p>
-<h3>Camera activity</h3><p>Choose a total to see its cameras. Measured includes readings from the last hour. Counting now shows active measurements. On queue includes cameras waiting for another turn, even when they already have a reading.</p>
-<h3>Live cameras</h3><p>Select a street section, camera marker or search result to watch the live feed. Camera video can be delayed. Counts update on scheduled visits, so the latest reading may show different traffic from the live picture. Two-wheelers include motorcycles and bicycles.</p>
-<h3>Vehicles on the map</h3><p>Tilt the map and zoom in to see cars, motorcycles and buses in 3D. The animation uses camera counts and movement estimates. Vehicles spread out on clear roads and bunch up in queues. Fainter vehicles use earlier readings or the city average. Their positions and speeds are simulated.</p>
-<h3>Traffic conditions</h3><p>Congestion uses movement relative to each detected vehicle’s size and the persistence of queues close to the counting line. Camera coordinates and nearby street names give an approximate match. The color applies only to the camera area. No lane bearing, speed in km/h or travel time is inferred. A traffic light, parked vehicles or a blocked view can affect the estimate.</p><p>Fresh readings stay sharp for 45 seconds. Older readings fade and show their age for up to 15 minutes. After that, the map clears the traffic color. Camera details keep the last available reading for up to an hour. Offline cameras keep their crossed-out icon. The public video stream itself can be delayed.</p><p>Colored markers show the estimated number of vehicles crossing each camera’s counting line per minute. Green means 1–19, amber 20–49 and coral 50 or more. Gray means there is no rate or no recorded crossing. Estimates use at least 12 seconds of video. A low count can indicate a queue or an empty road. A /min label always indicates volume. These colors measure crossings. They cannot tell whether traffic is moving freely.</p><p>Choose a marker to see the sample time and vehicle totals by type. Map labels appear where space permits, most congested first. Hover a camera for its rate and reading time, or zoom in for more labels.</p>
-</dialog>
-<dialog id="daily" aria-labelledby="dailyTitle"><div class="row"><h2 id="dailyTitle">Daily traffic</h2><button id="dailyClose">Close</button></div>
-<div class="row dailyPick"><select id="dailyDay" aria-label="Day"></select><div class="modeSwitch" role="group" aria-label="Ranking order"><button data-order="worst" class="on" aria-pressed="true">Worst first</button><button data-order="best" aria-pressed="false">Best first</button></div></div>
-<p id="dailyEmpty" hidden></p>
-<div id="dailyBody" hidden>
-<div class="dailyTotal"><strong id="dailyVehicles">—</strong><span>estimated vehicle crossings</span></div>
-<p id="dailyScope" class="dailyNote"></p>
-<div id="dailyTypes" class="dailyTypes"></div>
-<ol id="dailyRoads" class="dailyRoads"></ol>
-<details><summary>How the estimate works</summary><p>Each camera is analysed in short turns. For every hour, a camera's rate is the vehicles it counted divided by the video seconds it analysed in that hour. An hour the camera missed uses its own average rate scaled by how busy that hour was at the other cameras. The hourly rates add up to the day. Hours when the service was stopped are left out.</p><p>The total adds every measured camera, so a vehicle passing several cameras is counted at each one. A road shows the average per camera on that road. Roads with at least 10 congestion readings that day are ranked by them, then by vehicles per day. The others follow without a rank.</p></details>
+<div class="sheetInfo"><span id="sheetPill" class="pill"><i></i><span></span></span><span id="sheetAge" class="muted"></span><span id="sheetRate"></span></div>
 </div></dialog>
-<script src="maplibre-gl.js"></script><script src="leaflet.js"></script><script src="leaflet.markercluster.js"></script><script src="labels.js"></script><script src="atlas.js"></script><script src="vehicles.js"></script><script src="hls.light.min.js"></script><script src="player.js"></script><script src="app.js"></script><script src="daily.js"></script>
+<script src="i18n.js"></script><script src="jams.js"></script><script src="commute.js"></script>
 </body></html>
