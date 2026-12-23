@@ -6,7 +6,7 @@
 </head><body>
 <header><div class="brand"><svg width="35" height="35" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="4"><path d="M2 29 15 6h6L8 29zm13 0L25 12l9 17H22l4-7"/></svg>Bandung<span data-i="atlas.name">Atlas Lalu Lintas</span></div>
 <div class="group"><time id="clock"></time><div class="lang" role="group" data-i-aria="lang.aria"><button data-lang="id">ID</button><button data-lang="en">EN</button></div><button id="dailyOpen" class="circle wide" data-i="daily">Harian</button><button id="help" data-i-aria="help.aria" class="circle">?</button></div></header>
-<main><div id="map" data-i-aria="map.aria"></div><div id="mapTags" role="group" data-i-aria="tags.aria"></div><div id="notice" hidden></div>
+<main><div id="map" data-i-aria="map.aria"></div><div id="mapTags" role="group" data-i-aria="tags.aria"></div><div id="notice" role="status" hidden></div>
 <div id="explore">
 <div class="search"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="query" type="search" data-i-ph="search" data-i-aria="search"><button id="listToggle" data-i-title="browse">523</button></div>
 <div class="regions"><label for="region" data-i="source">Sumber</label><select id="region" data-i-aria="source.aria">
@@ -38,7 +38,7 @@
 </section>
 <div id="cameraDetail" hidden>
 <button id="backToReadings" data-i="latest.back">‹ Bacaan terbaru</button>
-<div class="row"><label id="agency"></label><button id="save" data-i-title="save" data-i-aria="save">☆</button></div>
+<div class="row"><label id="agency"></label><button id="save" aria-pressed="false" data-i-title="save" data-i-aria="save">☆</button></div>
 <h1 id="name"></h1>
 <div class="row meta"><span id="coords"></span><button id="center" data-i="locate">Lihat di peta</button></div>
 <div id="picture">
@@ -49,7 +49,7 @@
 </div>
 <div class="row meta"><span id="when"></span></div>
 <div id="previousReading" hidden></div>
-<section id="roadCard" hidden aria-label="CCTV congestion estimate">
+<section id="roadCard" hidden data-i-aria="road.card.aria">
 <div class="roadHead"><strong id="roadLevel"></strong><span id="roadTime"></span></div>
 <div id="roadName"></div><div id="roadDetail"></div></section>
 <div id="volumeCard" hidden><div class="volNumbers"><strong id="rate"></strong><span data-i="rate.unit">kendaraan / menit</span><b id="level"></b></div><div class="volBar"><i></i><i></i><i></i></div></div>

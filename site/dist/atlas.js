@@ -104,7 +104,7 @@ function fallback(){
  flat=L.map('map',{zoomControl:false,preferCanvas:true}).setView(at(mapped(id)?id:0).reverse(),16);
  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{className:'fallback',maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(flat);
  flat.on('move zoom resize',scheduleTags);
- markers=L.markerClusterGroup({maxClusterRadius:30,iconCreateFunction:c=>L.divIcon({className:'cluster',html:c.getChildCount(),iconSize:[34,34]})}).addTo(flat);
+ markers=L.markerClusterGroup({maxClusterRadius:30,iconCreateFunction:c=>L.divIcon({className:'cluster',html:'<span role="img" aria-label="'+tr(c.getChildCount()===1?'found.1':'found.n',{n:c.getChildCount()})+'">'+c.getChildCount()+'</span>',iconSize:[34,34]})}).addTo(flat);
  $('#tilt').hidden=true;$('#notice').hidden=false;$('#notice').textContent=tr('map2d');refreshMap()
 }
 function initMap(){
@@ -113,7 +113,7 @@ function initMap(){
  $('#plus').onclick=()=> (flat||map).zoomIn();$('#minus').onclick=()=> (flat||map).zoomOut();
  $('#tilt').onclick=()=>{view3=!view3;$('#tilt').classList.toggle('on',view3);map.easeTo({pitch:view3?57:0,bearing:view3?-27:0})};
  try{
- map=new maplibregl.Map({container:'map',style:mapStyle,center:at(mapped(id)?id:0),zoom:15.4,pitch:57,bearing:-27,maxPitch:72,minZoom:8,maxZoom:19,attributionControl:false});
+ map=new maplibregl.Map({container:'map',locale:{'Map.Title':tr('map.aria'),'AttributionControl.ToggleAttribution':tr('attr.toggle')},style:mapStyle,center:at(mapped(id)?id:0),zoom:15.4,pitch:57,bearing:-27,maxPitch:72,minZoom:8,maxZoom:19,attributionControl:false});
  map.addControl(new maplibregl.AttributionControl({compact:true}));
  map.easeTo({center:at(mapped(id)?id:0),offset:pad(),duration:0});
  map.on('error',e=>{console.warn(e.error);if(e.sourceId==='city'&&!map.isSourceLoaded('city')){ $('#notice').hidden=false;$('#notice').textContent=tr('tile.err') }});
