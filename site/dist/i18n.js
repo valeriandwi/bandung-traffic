@@ -5,7 +5,7 @@ const I18N={
 id:{
  'lang.aria':'Bahasa',
  'atlas.title':'Bandung · Atlas Lalu Lintas','atlas.name':'Atlas Lalu Lintas',
- 'daily':'Harian','help.aria':'Tentang dasbor ini','map.aria':'Peta CCTV Bandung','tags.aria':'Volume dan kemacetan lalu lintas',
+ 'daily':'Harian','help.aria':'Tentang dasbor ini','map.aria':'Peta CCTV Bandung','attr.toggle':'Tampilkan atau sembunyikan atribusi','road.card.aria':'Perkiraan kemacetan CCTV','tags.aria':'Volume dan kemacetan lalu lintas',
  'search':'Cari jalan atau kamera','browse':'Lihat semua kamera','source':'Sumber','source.aria':'Saring menurut sumber','close':'Tutup',
  'f.all':'Semua','f.saved':'Tersimpan','f.measured':'Terukur','f.counting':'Sedang dihitung','f.queued':'Antre','f.failed':'Offline',
  'dir.note':'500 di peta · 23 hanya di daftar',
@@ -40,8 +40,8 @@ id:{
  'help.veh.h':'Kendaraan di peta',
  'help.veh':'Miringkan peta dan perbesar untuk melihat mobil, sepeda motor, dan bus dalam 3D. Animasi memakai hitungan kamera dan perkiraan pergerakan. Kendaraan menyebar di jalan yang lengang dan menumpuk saat antre. Kendaraan yang lebih pudar memakai bacaan sebelumnya atau rata-rata kota. Posisi dan kecepatannya hanya simulasi.',
  'help.cond.h':'Kondisi lalu lintas',
- 'help.cond1':'Kemacetan dihitung dari gerak kendaraan dibandingkan ukuran tiap kendaraan yang terdeteksi, dan dari antrean yang bertahan di dekat garis hitung. Koordinat kamera dan nama jalan di dekatnya memberi kecocokan perkiraan. Warna hanya berlaku untuk area sekitar kamera. Arah lajur, kecepatan dalam km/jam, dan waktu tempuh tidak diperkirakan. Lampu lalu lintas, kendaraan parkir, atau pandangan yang terhalang bisa memengaruhi perkiraan.',
- 'help.cond2':'Bacaan baru tampil tajam selama 45 detik. Bacaan yang lebih lama memudar dan menampilkan usianya sampai 15 menit. Setelah itu peta menghapus warna lalu lintas. Detail kamera menyimpan bacaan terakhir sampai satu jam. Kamera offline tetap memakai ikon kamera dicoret. Siaran video publik sendiri bisa tertunda.',
+ 'help.cond1':'Kemacetan dihitung dari gerak kendaraan dibandingkan ukuran tiap kendaraan yang terdeteksi, dan dari antrean yang bertahan di dekat garis hitung. Koordinat kamera dan nama jalan di dekatnya memberi kecocokan perkiraan. Warna hanya berlaku untuk area sekitar kamera. Arah perjalanan, kecepatan dalam km/jam, dan waktu tempuh tidak diperkirakan. Lampu lalu lintas, kendaraan parkir, atau pandangan yang terhalang bisa memengaruhi perkiraan.',
+ 'help.cond2':'Bacaan baru tampil jelas selama 45 detik. Bacaan yang lebih lama memudar dan menampilkan usianya sampai 15 menit. Setelah itu peta menghapus warna lalu lintas. Detail kamera menyimpan bacaan terakhir sampai satu jam. Kamera offline tetap memakai ikon kamera dicoret. Siaran video publik sendiri bisa tertunda.',
  'help.cond3':'Penanda berwarna menunjukkan perkiraan jumlah kendaraan yang melewati garis hitung tiap kamera per menit. Hijau berarti 1–19, kuning 20–49, dan merah 50 atau lebih. Abu-abu berarti tidak ada angka atau tidak ada kendaraan tercatat. Perkiraan memakai video minimal 12 detik. Angka rendah bisa berarti antrean atau jalan kosong. Label /menit selalu menunjukkan volume. Warna ini mengukur jumlah kendaraan yang melintas; tidak bisa menunjukkan apakah lalu lintas lancar.',
  'help.cond4':'Pilih penanda untuk melihat waktu sampel dan jumlah kendaraan menurut jenis. Label di peta muncul bila ada ruang, dimulai dari yang paling macet. Arahkan kursor ke kamera untuk melihat angka dan waktu bacaannya, atau perbesar untuk melihat lebih banyak label.',
  'daily.title':'Lalu lintas harian','day.aria':'Hari','rank.aria':'Urutan peringkat','worst':'Terburuk dulu','best':'Terbaik dulu',
@@ -100,15 +100,15 @@ id:{
  'no.estimate':'Belum ada perkiraan','no.data':'Tidak ada data','road.near':'Dekat {name}','road.viewonly':'Hanya tampilan kamera',
  'road.footage.vol':'{s} dtk rekaman · Kendaraan melintas per menit selagi menunggu perkiraan kemacetan terbaru.',
  'road.footage':'{s} dtk rekaman · {tracks} kendaraan terlacak · Antrean terlihat di {q}% bingkai.','road.approx':' Kecocokan jalan hanya perkiraan.','road.nomatch':' Tidak ada kecocokan jalan yang andal.',
- 'road.update':'Diperbarui saat kamera dikunjungi sesuai jadwal.','roadviews.1':'{n} tampilan jalan','roadviews.n':'{n} tampilan jalan','volume.prefix':'Volume · ',
+ 'road.update':'Diperbarui saat kamera dikunjungi sesuai jadwal.','roadviews.1':'{n} ruas jalan','roadviews.n':'{n} ruas jalan','volume.prefix':'Volume · ',
  'v.car':'mobil','v.moto':'sepeda motor','v.bus':'truk atau bus',
  'sim.line':'Simulasi {kind}','sim.between':'antara {a} dan {b}','sim.about':'sekitar {n} kendaraan/menit','sim.city':'rata-rata kota, belum ada bacaan','sim.from':'dari {a}','sim.held':'bacaan terakhir',
- 'video.unavailable':'Kamera ini sedang tidak tersedia.','video.opening':'Membuka video langsung…','stretch':'Ruas {name}','no.reading.tip':'Belum ada bacaan','vcount':'{n} simulasi · {cams} kamera terhubung · {links} tautan','vcount.off':'{cams} kamera terhubung · {links} tautan'
+ 'video.unavailable':'Kamera ini sedang tidak tersedia.','video.opening':'Membuka video langsung…','stretch':'Ruas {name}','no.reading.tip':'Belum ada bacaan','vcount':'{n} simulasi · {cams} kamera terhubung · {links} ruas','vcount.off':'{cams} kamera terhubung · {links} ruas'
 },
 en:{
  'lang.aria':'Language',
  'atlas.title':'Bandung · Traffic Atlas','atlas.name':'Traffic Atlas',
- 'daily':'Daily','help.aria':'About this dashboard','map.aria':'Bandung CCTV map','tags.aria':'Traffic volume and congestion',
+ 'daily':'Daily','help.aria':'About this dashboard','map.aria':'Bandung CCTV map','attr.toggle':'Toggle attribution','road.card.aria':'CCTV congestion estimate','tags.aria':'Traffic volume and congestion',
  'search':'Search streets or cameras','browse':'Browse all cameras','source':'Source','source.aria':'Filter by source','close':'Close',
  'f.all':'All','f.saved':'Saved','f.measured':'Measured','f.counting':'Counting now','f.queued':'On queue','f.failed':'Offline',
  'dir.note':'500 mapped · 23 directory only',

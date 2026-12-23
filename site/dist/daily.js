@@ -20,7 +20,7 @@ const link=()=>csv.href='/export.csv?day='+encodeURIComponent(pick.value);
 function show(){
  const empty=!report||(!report.cameras&&!report.roads.length);
  csv.hidden=empty;box.querySelector('#dailyEmpty').hidden=!empty;box.querySelector('#dailyBody').hidden=empty;
- if(empty){box.querySelector('#dailyEmpty').textContent=report?tr('daily.none',{day:report.day}):tr('daily.err');return}
+ if(empty){box.querySelector('#dailyEmpty').textContent=report?tr('daily.none',{day:dateLabel.format(new Date(report.day+'T00:00:00+07:00'))}):tr('daily.err');return}
  link();
  box.querySelector('#dailyVehicles').textContent=fmt(report.vehicles);
  box.querySelector('#dailyScope').textContent=tr('daily.scope',{cams:report.cameras,h:report.hours.length,hours:hours(report.hours),n:fmt(report.congestionReadings)});

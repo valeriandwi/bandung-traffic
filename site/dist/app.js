@@ -194,7 +194,7 @@ function render(){
  const cam=cams[id],r=reading(id),volume=trafficAt(id),counts=r.counts;
  text('#provider',cam.region==='Kota Bandung'?'Pelindung Bandung':cam.region+' · '+tr('open.player'));
  $('#provider').href=cam.source||'https://pelindung.bandung.go.id/';
- text('#agency',cams[id].dinas+'  /  CCTV');text('#name',title(id));text('#save',saved.has(id)?'★':'☆');
+ text('#agency',cams[id].dinas+'  /  CCTV');text('#name',title(id));text('#save',saved.has(id)?'★':'☆');$('#save').setAttribute('aria-pressed',String(saved.has(id)));
  text('#coords',mapped(id)?at(id).reverse().map(v=>v.toFixed(5)).join(', '):tr('coords.none'));
  hide('#center',!mapped(id));
  showPrevious(id,r);

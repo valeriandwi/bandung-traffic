@@ -37,6 +37,17 @@ class Dictionary(unittest.TestCase):
     def test_status_words(self):
         self.assertEqual([self.words['id']['road.' + k] for k in ('moving', 'slow', 'heavy', 'stopped')], ['Lancar', 'Padat', 'Macet', 'Berhenti'])
 
+class Markup(unittest.TestCase):
+    def test_no_fixed_language_in_the_map_page_labels(self):
+        # A label written straight into atlas.html stays English; it has to be a data-i-* key.
+        html = (WEB / 'atlas.html').read_text()
+        self.assertEqual(re.findall(r' (?:aria-label|title|placeholder)="[^"]*"', html), [])
+
+    def test_star_and_notice_announce_themselves(self):
+        html = (WEB / 'atlas.html').read_text()
+        self.assertRegex(html, r'<button id="save" aria-pressed=')
+        self.assertIn('<div id="notice" role="status"', html)
+
 class Routes(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
