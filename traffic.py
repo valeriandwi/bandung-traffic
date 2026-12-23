@@ -2,7 +2,7 @@
 Run python3 traffic.py --open. See README.md for operating limits.
 """
 import argparse, datetime as dt, email.utils, json, math, os
-import contextlib, re, shutil, signal, sqlite3, tempfile, threading, time, webbrowser
+import contextlib, gzip, re, shutil, signal, sqlite3, tempfile, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
@@ -61,6 +61,8 @@ def db():
 
 def init():
     with db() as con:
+        # WAL: a long read, such as the nightly copy, never makes a writer wait.
+        con.execute('PRAGMA journal_mode=WAL')
         con.execute('CREATE TABLE IF NOT EXISTS lines (id INTEGER PRIMARY KEY, pts TEXT)')
         con.execute('CREATE TABLE IF NOT EXISTS counts (processed_wib TEXT, camera INTEGER, mode TEXT, seconds REAL, gate TEXT, a2w INT, acar INT, atruck INT, abus INT, b2w INT, bcar INT, btruck INT, bbus INT)')
         con.execute('CREATE TABLE IF NOT EXISTS learned (camera_id TEXT PRIMARY KEY, details TEXT)')
@@ -107,28 +109,32 @@ def save(now=None):
         con.executemany('INSERT INTO backoff VALUES (?,?)',[(CAM[i]['id'],n) for i,n in failures.items()])
 
 def backup(now=None):
-    """Once a WIB day, from 03:00, copy the history to backups/ beside it and keep the newest 7. Raises on failure.
+    """Once a WIB day, from 03:00, save a gzip of the history in backups/ beside it and keep the newest 7. Raises on failure.
 
-    The copy is written under a temporary name, checked, then renamed, so a crash leaves no partial file
-    under the final name. Old copies go only after that. The copy holds a read lock on the live file,
-    so a writer waits for it (db() waits up to 8 s)."""
+    The history is in WAL mode, so the copy is one long read that never makes a writer wait. It goes to a temporary
+    name, passes an integrity check, is compressed and read back, and only then gets its final name. Old copies go last."""
     now=dt.datetime.now(WIB) if now is None else now
     folder=history.resolve().parent/'backups'
-    final=folder/f'{history.stem}-{now.date()}.sqlite'
+    final=folder/f'{history.stem}-{now.date()}.sqlite.gz'
     if now.hour<3 or final.exists():return
     folder.mkdir(exist_ok=True)
-    mine=re.compile(re.escape(history.stem)+r'-\d{4}-\d{2}-\d{2}\.sqlite(\.partial)?')
+    mine=re.compile(re.escape(history.stem)+r'-\d{4}-\d{2}-\d{2}\.sqlite(\.gz)?(\.partial)?')
     for p in folder.iterdir():  # leftovers of a crash, which never carry a final name
         if p.suffix=='.partial' and mine.fullmatch(p.name):p.unlink()
     if shutil.disk_usage(folder).free<2*history.stat().st_size:raise OSError('not enough free disk space for a backup')
+    raw=final.with_suffix('.partial')
     part=final.with_name(final.name+'.partial')
     try:
-        with contextlib.closing(db()) as src,contextlib.closing(sqlite3.connect(part)) as out:
+        with contextlib.closing(db()) as src,contextlib.closing(sqlite3.connect(raw)) as out:
             src.backup(out)
             if out.execute('PRAGMA integrity_check').fetchall()!=[('ok',)]:raise sqlite3.DatabaseError('backup failed its integrity check')
+        with open(raw,'rb') as a,gzip.open(part,'wb',compresslevel=1) as b:shutil.copyfileobj(a,b,1<<20)
+        with gzip.open(part) as f:
+            while f.read(1<<20):pass  # reading to the end checks the gzip checksum
         part.rename(final)
-    finally:part.unlink(missing_ok=True)
-    for old in sorted(p for p in folder.iterdir() if p.suffix=='.sqlite' and mine.fullmatch(p.name))[:-7]:old.unlink()
+    finally:
+        raw.unlink(missing_ok=True);part.unlink(missing_ok=True)
+    for old in sorted(p for p in folder.iterdir() if p.suffix=='.gz' and mine.fullmatch(p.name))[:-7]:old.unlink()
 
 def keep(i,rows):
     """Save a feed's partial learning, so a new turn or a restart continues from it."""
