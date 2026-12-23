@@ -4,9 +4,13 @@ The full reference for the dashboard, detectors, calibration and benchmarks. Sta
 
 ## Run the monitor
 
-Run `.venv/bin/python traffic.py --open` from this folder with the dependencies installed, or double-click **Start Bandung.command** on macOS. The map dashboard opens at [127.0.0.1:8765/atlas](http://127.0.0.1:8765/atlas) (the root address shows it too for now). The default database is `counts.sqlite`. To use the earlier sampler's history and calibration instead, stop any running monitor and use `.venv/bin/python traffic.py --database data/vps.sqlite --open` if that file exists. The two databases stay separate. Past completed samples remain available in SQLite. The live map only uses timestamped observations from the active monitor and its saved recent readings.
+Run `.venv/bin/python traffic.py --open` from this folder with the dependencies installed, or double-click **Start Bandung.command** on macOS. The commute page is at [127.0.0.1:8765](http://127.0.0.1:8765/) and the map dashboard at [127.0.0.1:8765/atlas](http://127.0.0.1:8765/atlas). `--open` and the macOS launcher open the map. The default database is `counts.sqlite`. To use the earlier sampler's history and calibration instead, stop any running monitor and use `.venv/bin/python traffic.py --database data/vps.sqlite --open` if that file exists. The two databases stay separate. Past completed samples remain available in SQLite. The live map only uses timestamped observations from the active monitor and its saved recent readings.
 
 On a small Linux VPS, see the [systemd setup](../VPS.md). It runs the same program with one rotation slot.
+
+## Commute page
+
+`/` lists the streets that are Heavy or Stopped now, one row per street, Stopped first and then newest, up to ten. A reading counts only while it is at most 15 minutes old, even though `/status` keeps road readings for an hour; a place with several cameras uses its worst current reading. The line above the list gives the number of jammed streets and the age of the newest reading in `/status`, so a stalled service does not look fresh. When `/status` cannot be reached the page says so instead of "no jams". The search box matches streets, landmarks and camera labels, ignoring case, punctuation and "Jalan". It saves nothing. A row opens that camera's video in a sheet. The page asks `/status` once a minute, only while its tab is visible, and every request counts as a viewer for `--while-open`, which waits 25 seconds, so with `--while-open` a commute page alone keeps counting for about 25 of every 60 seconds. It loads `places.json` and `/status` first, `cameras.json` when you start a search, and `player.js` and hls.js when the first video opens. The map code and `road-links.json` are not loaded.
 
 ## Detector settings
 

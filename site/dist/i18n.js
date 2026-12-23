@@ -66,7 +66,13 @@ id:{
  'road.update':'Diperbarui saat kamera dikunjungi sesuai jadwal.','roadviews.1':'{n} tampilan jalan','roadviews.n':'{n} tampilan jalan','volume.prefix':'Volume · ',
  'v.car':'mobil','v.moto':'sepeda motor','v.bus':'truk atau bus',
  'sim.line':'Simulasi {kind}','sim.between':'antara {a} dan {b}','sim.about':'sekitar {n} kendaraan/menit','sim.city':'rata-rata kota, belum ada bacaan','sim.from':'dari {a}','sim.held':'bacaan terakhir',
- 'video.unavailable':'Kamera ini sedang tidak tersedia.','video.opening':'Membuka video langsung…','stretch':'Ruas {name}','no.reading.tip':'Belum ada bacaan','vcount':'{n} simulasi · {cams} kamera terhubung · {links} tautan','vcount.off':'{cams} kamera terhubung · {links} tautan'
+ 'video.unavailable':'Kamera ini sedang tidak tersedia.','video.opening':'Membuka video langsung…','stretch':'Ruas {name}','no.reading.tip':'Belum ada bacaan','vcount':'{n} simulasi · {cams} kamera terhubung · {links} tautan','vcount.off':'{cams} kamera terhubung · {links} tautan',
+ 'commute.title':'Lalu Lintas Bandung · Macet sekarang','commute.desc':'Jalan mana di Bandung yang macet sekarang, dari kamera CCTV kota. Cek sebelum berangkat.','commute.name':'Lalu Lintas Bandung',
+ 'fullmap':'Peta lengkap','fullmap.see':'Lihat peta lengkap','q.label':'Cari jalan atau tempat','q.none':'Tidak ada jalan atau tempat yang cocok.','q.more':'Menampilkan {n} dari {count} hasil. Ketik lebih spesifik.','q.err':'Pencarian tidak tersedia sekarang. Coba lagi nanti.',
+ 'jam.h':'Macet sekarang','q.h':'Hasil pencarian','jam.sum.1':'{n} jalan macet · dicek {ago}','jam.sum.n':'{n} jalan macet · dicek {ago}','jam.cut':'Menampilkan {n} dari {count} jalan macet.',
+ 'jam.empty':'Tidak ada kemacetan tercatat saat ini','jam.empty.time':'Dicek {ago}.','jam.stale':'Belum ada data baru dari kamera.','jam.stale.time':'Pembacaan terakhir {ago}.',
+ 'jam.loading':'Memuat data lalu lintas…','jam.error':'Tidak dapat terhubung ke layanan. Coba lagi sebentar lagi.','jam.retry':'Coba lagi','near':'dekat {name}','none.recent':'Belum ada data baru',
+ 'sheet.rate':'{n} kendaraan per menit','footer':'Data dari CCTV kota, diperbarui tiap beberapa menit.'
 },
 en:{
  'lang.aria':'Language',
@@ -132,9 +138,17 @@ en:{
  'road.update':'Traffic updates on scheduled visits.','roadviews.1':'{n} road view','roadviews.n':'{n} road views','volume.prefix':'Volume · ',
  'v.car':'car','v.moto':'motorcycle','v.bus':'truck or bus',
  'sim.line':'Simulated {kind}','sim.between':'between {a} and {b}','sim.about':'about {n} crossings/min','sim.city':'city average, no reading','sim.from':'from {a}','sim.held':'last reading',
- 'video.unavailable':'This camera is temporarily unavailable.','video.opening':'Opening live video…','stretch':'{name}\'s stretch','no.reading.tip':'No reading','vcount':'{n} simulated · {cams} cameras linked · {links} links','vcount.off':'{cams} cameras linked · {links} links'
+ 'video.unavailable':'This camera is temporarily unavailable.','video.opening':'Opening live video…','stretch':'{name}\'s stretch','no.reading.tip':'No reading','vcount':'{n} simulated · {cams} cameras linked · {links} links','vcount.off':'{cams} cameras linked · {links} links',
+ 'commute.title':'Bandung Traffic · Jammed now','commute.desc':'Which roads in Bandung are jammed right now, from the city CCTV cameras. Check before you leave.','commute.name':'Bandung Traffic',
+ 'fullmap':'Full map','fullmap.see':'See the full map','q.label':'Search roads or places','q.none':'No road or place matches.','q.more':'Showing {n} of {count} results. Type more to narrow it down.','q.err':'Search is not available right now. Try again later.',
+ 'jam.h':'Jammed now','q.h':'Search results','jam.sum.1':'{n} road jammed · checked {ago}','jam.sum.n':'{n} roads jammed · checked {ago}','jam.cut':'Showing {n} of {count} jammed roads.',
+ 'jam.empty':'No jams recorded right now','jam.empty.time':'Checked {ago}.','jam.stale':'No recent data from the cameras.','jam.stale.time':'Last reading {ago}.',
+ 'jam.loading':'Loading traffic…','jam.error':'Cannot reach the service. Try again in a moment.','jam.retry':'Try again','near':'near {name}','none.recent':'No recent reading',
+ 'sheet.rate':'{n} vehicles per minute','footer':'Data from city CCTV cameras, updated every few minutes.'
 }};
 let lang='id';
+// "6 min ago" in the current language. s is seconds.
+const ago=s=>s<90?tr('ago.s',{n:Math.max(0,Math.round(s))}):s<5400?tr('ago.m',{n:Math.round(s/60)}):tr('ago.h',{n:Math.round(s/3600)});
 const tr=(key,vars={})=>I18N[lang][key].replace(/\{(\w+)\}/g,(_,k)=>vars[k]);
 if(typeof document!=='undefined'){
  const asked=new URLSearchParams(location.search).get('lang');
@@ -142,7 +156,7 @@ if(typeof document!=='undefined'){
  // ?lang= is for shared links and is never saved. Only the switch saves a choice.
  lang=[asked,kept].find(l=>Object.hasOwn(I18N,l))||'id';
  document.documentElement.lang=lang;
- for(const [attr,set] of [['i',(e,s)=>e.textContent=s],['i-html',(e,s)=>e.innerHTML=s],['i-aria',(e,s)=>e.setAttribute('aria-label',s)],['i-title',(e,s)=>e.title=s],['i-ph',(e,s)=>e.placeholder=s]])
+ for(const [attr,set] of [['i',(e,s)=>e.textContent=s],['i-html',(e,s)=>e.innerHTML=s],['i-aria',(e,s)=>e.setAttribute('aria-label',s)],['i-title',(e,s)=>e.title=s],['i-ph',(e,s)=>e.placeholder=s],['i-content',(e,s)=>e.content=s]])
   for(const e of document.querySelectorAll('[data-'+attr+']'))set(e,tr(e.getAttribute('data-'+attr)));
  for(const b of document.querySelectorAll('[data-lang]')){
   b.setAttribute('aria-pressed',String(b.dataset.lang===lang));
