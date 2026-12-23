@@ -7,7 +7,6 @@ Bandung Traffic Atlas watches the public traffic CCTV cameras of Bandung Raya, I
 ## What it does
 
 - **Covers the whole directory in turns.** 464 cameras are listed, and the 447 with a direct HLS stream are screened in a fixed ring. Each turn analyses at least 12 seconds of video, so every reachable camera gets a fresh reading once per pass. Every fourth turn goes back to a congested road, so jams are checked more often.
-- **Has two pages.** `/` is a one-column page for commuters on phones: which roads are jammed now (Heavy and Stopped, readings up to 15 minutes old), a road search that saves nothing, and live video in a sheet. `/atlas` is the full map for analysts. Old `/?camera=N` links go to `/atlas?camera=N`.
 - **Shows the map at `/atlas`, in Indonesian or English.** The ID/EN switch remembers your choice in the browser, and `?lang=en` or `?lang=id` in a link overrides it once. All page text lives in `site/dist/i18n.js`; street, landmark and camera names are not translated. Congestion reads Lancar, Padat, Macet or Berhenti.
 - **Opens on the camera dashboard.** Measured, Counting now and On queue open filtered camera lists. The crossed-out camera icon stays visible through retries until video returns.
 - **Adapts to dark scenes at night.** Dim cameras get extra shadow detail and active feeds can check vehicles more often. The congestion estimator requires repeated vehicle detections for stopped traffic.
@@ -120,7 +119,7 @@ camera directory ──> live.py ring scheduler ──> traffic.py segments() �
 | `monitor.py`, `fleet.py`, `cluster.py` | Unattended and multi-machine monitoring |
 | `survey.py`, `collect.py`, `extract.py`, `train.py`, `report.py` | Directory survey and classifier training (these contact the camera providers) |
 | `benchmark.py`, `speed_check.py`, `slot_bench.py` | Accuracy and cost measurements on bundled or local footage |
-| `site/dist/` | The browser pages: the commute page (`index.html`, `commute.js`, rules in `jams.js`), the map dashboard (`atlas.html`: MapLibre map, camera panel, daily dialog and network simulation) and the shared ID/EN dictionary `i18n.js` |
+| `site/dist/` | The browser pages: the map dashboard (`atlas.html`: MapLibre map, camera panel, daily dialog and network simulation) and the shared ID/EN dictionary `i18n.js` |
 
 For a plain walkthrough of the whole system and how to keep it running, read [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md). The full reference for every screen, setting and measurement is in [docs/DETAILS.md](docs/DETAILS.md).
 
