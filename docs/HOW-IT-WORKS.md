@@ -92,7 +92,39 @@ Everything is in one SQLite file: `counts.sqlite` by default, or the path given 
 | `latest` | Last reading of each camera, so the map is not empty after a restart |
 | `backoff` | Which cameras were offline |
 
-`latest` and `backoff` are written every 30 seconds and when the service stops. The others are written as results arrive. `counts` and `roads` keep growing, so watch free disk space and back the file up.
+`latest` and `backoff` are written every 30 seconds and when the service stops. The others are written as results arrive. `counts` and `roads` keep growing, so watch free disk space.
+
+### Backups and restore
+
+The history runs in SQLite's WAL mode, so a long read never makes a writer wait. Beside the database you will see `-wal` and `-shm` files while the service runs. They are part of the database: never copy or delete the live file by hand, use a backup. An older database converts on the first start.
+
+Once a day, from 03:00 WIB, the service saves a gzip of the database in `backups/` beside it, named like `counts-2026-12-23.sqlite.gz` (`vps-...` under systemd). If the service was down at 03:00, it makes that day's copy when it starts. It keeps the newest 7 and touches no other file. The copy is written under a temporary name, checked with `integrity_check`, compressed, read back to the end, and only then renamed. Older copies are deleted after that, so a failure never leaves a partial copy or removes older ones. A failure is logged once and retried after an hour. A backup is skipped when free disk space is under twice the database size. `backups/` is not served over HTTP and is ignored by git.
+
+Space, measured on a synthetic 6-month database of about 36,000 rows a day (a floor taken from the live site's 15,687 congestion readings on 22 Dec, plus the counts rows): about 4 MB a day, 723 MiB at 6 months. Gzip (level 1) makes a copy 4.3 times smaller, 170 MiB, so 7 copies are about 1.2 GB. Without gzip they would be 5 GB. While a new copy is written, a plain temporary copy of the database and the new gzip are also on disk. Real rows may compress differently, so check `du -sh backups` after a week.
+
+The copies are on the same server. They protect against a damaged or wrongly deleted database, not against losing the server. To keep one elsewhere, run this on your own computer (systemd path shown; for pm2 use the `backups/` folder beside the database and drop `sudo`):
+
+```sh
+ssh user@server sudo cat /var/lib/bandung-vps/backups/vps-YYYY-MM-DD.sqlite.gz > vps-YYYY-MM-DD.sqlite.gz
+```
+
+To restore, stop the service, unpack a copy over the database, delete the leftover `-journal`, `-wal` and `-shm` files next to it, then start the service.
+
+```sh
+# pm2 (database next to traffic.py unless --database is set)
+pm2 stop atlas
+gunzip -c backups/counts-YYYY-MM-DD.sqlite.gz > counts.sqlite && rm -f counts.sqlite-journal counts.sqlite-wal counts.sqlite-shm
+pm2 start atlas
+
+# systemd
+sudo systemctl stop bandung-vps
+sudo sh -c 'gunzip -c /var/lib/bandung-vps/backups/vps-YYYY-MM-DD.sqlite.gz > /var/lib/bandung-vps/vps.sqlite'
+sudo rm -f /var/lib/bandung-vps/vps.sqlite-journal /var/lib/bandung-vps/vps.sqlite-wal /var/lib/bandung-vps/vps.sqlite-shm
+sudo chown --reference=/var/lib/bandung-vps /var/lib/bandung-vps/vps.sqlite   # the service runs as a dynamic user
+sudo systemctl start bandung-vps
+```
+
+After a restore from the same day, the service does not make a second copy for that day.
 
 With `--auto-learn`, a separate `atlas-learning/` folder beside the database holds samples for small self-trained classifiers. [VPS.md](../VPS.md#automatic-learning-on-a-small-vps) explains it.
 

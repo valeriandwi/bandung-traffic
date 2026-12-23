@@ -2,7 +2,7 @@
 Run python3 traffic.py --open. See README.md for operating limits.
 """
 import argparse, datetime as dt, email.utils, json, math, os
-import signal, sqlite3, tempfile, threading, time, webbrowser
+import contextlib, gzip, re, shutil, signal, sqlite3, tempfile, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
@@ -61,6 +61,8 @@ def db():
 
 def init():
     with db() as con:
+        # WAL: a long read, such as the nightly copy, never makes a writer wait.
+        con.execute('PRAGMA journal_mode=WAL')
         con.execute('CREATE TABLE IF NOT EXISTS lines (id INTEGER PRIMARY KEY, pts TEXT)')
         con.execute('CREATE TABLE IF NOT EXISTS counts (processed_wib TEXT, camera INTEGER, mode TEXT, seconds REAL, gate TEXT, a2w INT, acar INT, atruck INT, abus INT, b2w INT, bcar INT, btruck INT, bbus INT)')
         con.execute('CREATE TABLE IF NOT EXISTS learned (camera_id TEXT PRIMARY KEY, details TEXT)')
@@ -105,6 +107,34 @@ def save(now=None):
         con.executemany('INSERT INTO latest VALUES (?,?)',rows)
         con.execute('DELETE FROM backoff')
         con.executemany('INSERT INTO backoff VALUES (?,?)',[(CAM[i]['id'],n) for i,n in failures.items()])
+
+def backup(now=None):
+    """Once a WIB day, from 03:00, save a gzip of the history in backups/ beside it and keep the newest 7. Raises on failure.
+
+    The history is in WAL mode, so the copy is one long read that never makes a writer wait. It goes to a temporary
+    name, passes an integrity check, is compressed and read back, and only then gets its final name. Old copies go last."""
+    now=dt.datetime.now(WIB) if now is None else now
+    folder=history.resolve().parent/'backups'
+    final=folder/f'{history.stem}-{now.date()}.sqlite.gz'
+    if now.hour<3 or final.exists():return
+    folder.mkdir(exist_ok=True)
+    mine=re.compile(re.escape(history.stem)+r'-\d{4}-\d{2}-\d{2}\.sqlite(\.gz)?(\.partial)?')
+    for p in folder.iterdir():  # leftovers of a crash, which never carry a final name
+        if p.suffix=='.partial' and mine.fullmatch(p.name):p.unlink()
+    if shutil.disk_usage(folder).free<2*history.stat().st_size:raise OSError('not enough free disk space for a backup')
+    raw=final.with_suffix('.partial')
+    part=final.with_name(final.name+'.partial')
+    try:
+        with contextlib.closing(db()) as src,contextlib.closing(sqlite3.connect(raw)) as out:
+            src.backup(out)
+            if out.execute('PRAGMA integrity_check').fetchall()!=[('ok',)]:raise sqlite3.DatabaseError('backup failed its integrity check')
+        with open(raw,'rb') as a,gzip.open(part,'wb',compresslevel=1) as b:shutil.copyfileobj(a,b,1<<20)
+        with gzip.open(part) as f:
+            while f.read(1<<20):pass  # reading to the end checks the gzip checksum
+        part.rename(final)
+    finally:
+        raw.unlink(missing_ok=True);part.unlink(missing_ok=True)
+    for old in sorted(p for p in folder.iterdir() if p.suffix=='.gz' and mine.fullmatch(p.name))[:-7]:old.unlink()
 
 def keep(i,rows):
     """Save a feed's partial learning, so a new turn or a restart continues from it."""
@@ -804,6 +834,16 @@ def saver():
         try:save()
         except Exception as ex:print('Could not save readings:',ex,flush=True)
 
+def backuper():
+    last=None
+    while True:
+        wait=300
+        try:backup();last=None
+        except Exception as ex:
+            if str(ex)!=last:print('Could not back up history:',ex,flush=True)
+            last,wait=str(ex),3600
+        time.sleep(wait)
+
 def main():
     global rotating,continuous,slots,pool,fleet_mode,history,BACKGROUND_RATE,HW_DECODE,collector
     ap=argparse.ArgumentParser()
@@ -856,6 +896,7 @@ def main():
         threading.Thread(target=pool.start,name='camera-pool',daemon=True).start()
         print('Full directory mode',len(direct_ids),'eligible cameras,',slots,'rotation slot(s)',flush=True)
     threading.Thread(target=saver,name='saver',daemon=True).start()
+    threading.Thread(target=backuper,name='backup',daemon=True).start()
     signal.signal(signal.SIGTERM,stopped)
     if opts.open:webbrowser.open(LOCAL+'/' + (f'?camera={opts.camera}' if opts.camera is not None else ''))
     try:server.serve_forever()
