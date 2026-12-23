@@ -176,5 +176,23 @@ class Checks(unittest.TestCase):
         traffic.forget(6)
         traffic.evidence.clear();traffic.init()
         self.assertNotIn(6,traffic.evidence)
+    def test_extra_visit_leaves_parked_memory_alone(self):
+        import traffic,live
+        from unittest import mock
+        old=traffic.pool,traffic.SPOTS
+        self.addCleanup(lambda:(setattr(traffic,'pool',old[0]),setattr(traffic,'SPOTS',old[1])))
+        spot=[.5,.5,.1,.1,1,1,0]
+        traffic.SPOTS={7:[spot]}
+        traffic.pool=mock.Mock();traffic.pool.rotation=live.Rotation([7])
+        self.assertIs(traffic.parked_spots(7,'parallel'),traffic.SPOTS[7])
+        traffic.pool.rotation.extra.add(7)
+        copy=traffic.parked_spots(7,'parallel')
+        self.assertEqual(copy,[spot])
+        copy[0][5]=9;copy.clear()
+        self.assertEqual(traffic.SPOTS[7],[[.5,.5,.1,.1,1,1,0]])
+        # The central server and playback-only mode have no pool turns.
+        self.assertFalse(traffic.extra_visit(7,'server'))
+        traffic.pool=None
+        self.assertFalse(traffic.extra_visit(7,'parallel'))
 
 if __name__=='__main__':unittest.main()

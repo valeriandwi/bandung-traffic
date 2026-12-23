@@ -53,6 +53,12 @@ def holdable(row,now):
     if row.get('windowCounts',row.get('counts')) is None:return False
     return -10<=now-ts<=HOLD
 
+def jam(row,now):
+    """How much a feed's last congestion level asks for an early return: 0 moving or unknown, 1 slow, 2 heavy or stopped."""
+    road=(row or {}).get('road')
+    if not road or now-road.get('observed',-1e18)>Rotation.JAM_AGE:return 0
+    return {'slow':1,'heavy':2,'stopped':2}.get(road.get('level'),0)
+
 def carry_road(old,now):
     """The previous congestion estimate, kept until this camera's video gives a new one."""
     road=(old or {}).get('road')
@@ -136,8 +142,17 @@ class Rotation:
     however many feeds there are. A feed that fails sits out 0, 1, 3 and then at most
     PROBE-1 passes, so it is probed at least once every PROBE passes and comes back on
     its own, without taking slot time from live feeds while it is down.
+
+    Every EXTRA-th turn goes to a congested road instead, the longest unseen first, with
+    heavy and stopped roads counted as waiting twice as long. The ring then skips a road it
+    already saw this pass. Every camera still gets a turn each pass, and a pass grows by a
+    third at most, which keeps quiet roads inside the map's 15-minute limit.
     """
     PROBE=8
+    EXTRA=4
+    # Shortest wait before an extra visit, and the oldest level that still earns one (seconds).
+    AGAIN=180
+    JAM_AGE=900
     def __init__(self,order,clock=time.monotonic):
         self.order=list(order)
         self.clock=clock
@@ -150,6 +165,9 @@ class Rotation:
         self.rest={}
         self.later={}
         self.seen={}
+        self.jams={}
+        self.extra=set()
+        self.turns=0
     def resting(self,i):
         return self.rest.get(i,0)>self.passes
     def wrap(self):
@@ -159,16 +177,28 @@ class Rotation:
         self.passes+=1
         self.cursor=0
     def take(self,ready):
-        """Next camera in ring order that is free, not resting and ready(i). None if none is."""
+        """Next camera that is free, not resting and ready(i): a congested road on every EXTRA-th turn, else ring order. None if none is."""
         now=self.clock()
+        free=lambda i:i not in self.busy and not self.resting(i) and self.later.get(i,0)<=now and ready(i)
+        i=None
+        if (self.turns+1)%self.EXTRA==0:
+            due=[k for k in self.jams if now-self.seen[k]>=self.AGAIN and free(k)]
+            i=max(due,key=lambda k:(now-self.seen[k])*self.jams[k],default=None)
+        if i is None:i=self.next(free)
+        if i is None:return None
+        self.turns+=1
+        self.busy.add(i)
+        # A second visit in one pass, see traffic.extra_visit.
+        (self.extra.add if self.seen.get(i,-1e18)>=self.started else self.extra.discard)(i)
+        self.seen[i]=self.clock()
+        return i
+    def next(self,free):
         for _ in range(len(self.order)):
             if self.cursor>=len(self.order):self.wrap()
             i=self.order[self.cursor]
             self.cursor+=1
-            if i in self.busy or self.resting(i) or self.later.get(i,0)>now or not ready(i):continue
-            self.busy.add(i)
-            self.seen[i]=now
-            return i
+            if i in self.jams and self.seen[i]>=self.started:continue
+            if free(i):return i
         return None
     def restore(self,failures):
         """Failure counts saved before a restart. A feed that was down keeps sitting out."""
@@ -176,12 +206,14 @@ class Rotation:
             if i in self.order and n>0:
                 self.failures[i]=n
                 self.rest[i]=self.passes+min(2**(n-1),self.PROBE)
-    def done(self,i,ok,delay=0):
+    def done(self,i,ok,delay=0,jam=0):
         self.busy.discard(i)
+        self.jams.pop(i,None)
         if ok:
             self.failures.pop(i,None)
             self.rest.pop(i,None)
             self.later[i]=self.clock()+max(0,delay)
+            if jam:self.jams[i]=jam
             return
         n=self.failures[i]=self.failures.get(i,0)+1
         self.rest[i]=self.passes+min(2**(n-1),self.PROBE)
@@ -192,10 +224,10 @@ class Rotation:
         return dict(passes=self.passes,lastPassSeconds=None if self.last_pass is None else round(self.last_pass,1),
             passSeconds=round(now-self.started,1),position=self.cursor,ring=len(self.order),
             resting=sum(self.resting(i) for i in self.order),unvisited=sum(i not in self.seen for i in self.order),
-            longestWait=round(max(waiting),1) if waiting else None,probeEvery=self.PROBE)
+            congested=len(self.jams),longestWait=round(max(waiting),1) if waiting else None,probeEvery=self.PROBE)
 
 class CameraPool:
-    """Background slots that work through every direct feed in ring order.
+    """Background slots that work through every direct feed in ring order, returning sooner to congested roads.
     Each turn analyzes consecutive segments until TURN_SECONDS of video, so the map gets a rate. A sufficiently provisioned pool keeps every reachable
     feed running back to back with its tracker intact.
     """
@@ -299,7 +331,7 @@ class CameraPool:
                 pass
             finally:
                 self.ended[i]=time.monotonic()
-                self.rotation.done(i,ok,delay)
+                self.rotation.done(i,ok,delay,jam(self.env['state'].get(i),time.time()))
             await asyncio.sleep(.01)
 
     async def run(self):

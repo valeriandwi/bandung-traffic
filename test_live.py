@@ -177,6 +177,45 @@ class AllFeeds(unittest.TestCase):
         self.assertIsNone(r.take(lambda i:True))
         clock[0]=6
         self.assertEqual(r.take(lambda i:True),0)
+    def visits(self,jams,n=400,size=40,step=20):
+        """Run one slot on a fake clock. jams maps a camera to its level; returns (camera, time, pass, extra) per turn."""
+        clock=[0.]
+        r=live.Rotation(range(size),clock=lambda:clock[0]);log=[]
+        for _ in range(n):
+            i=r.take(lambda i:True)
+            log.append((i,clock[0],r.passes,i in r.extra))
+            clock[0]+=step
+            r.done(i,True,0,jams.get(i,0))
+        return r,log
+    def test_congested_roads_come_back_sooner(self):
+        r,log=self.visits({5:1,20:2})
+        gap=lambda i:max(b-a for a,b in zip(*(lambda t:(t[2:],t[3:]))([t for k,t,*_ in log if k==i])))
+        self.assertLess(gap(20),gap(7)/2)
+        self.assertLess(gap(5),gap(7)/2)
+        self.assertGreaterEqual(min(b-a for a,b in zip(*(lambda t:(t,t[1:]))([t for k,t,*_ in log if k==20]))),live.Rotation.AGAIN)
+        self.assertEqual(r.report()['congested'],2)
+        # Without congestion the ring is unchanged.
+        self.assertEqual([k for k,*_ in self.visits({})[1][:80]],list(range(40))*2)
+    def test_congestion_never_starves_quiet_roads(self):
+        for jams in ({i:2 for i in range(8)},{i:1+i%2 for i in range(30)},{i:2 for i in range(40)}):
+            r,log=self.visits(jams)
+            for p in range(1,r.passes):
+                turn=[k for k,_,q,_ in log if q==p]
+                self.assertEqual(set(turn),set(range(40)))
+                self.assertLessEqual(len(turn),40*4/3+1)
+                # Only one visit per pass goes to the daily ranking.
+                self.assertEqual(sorted(k for k,_,q,extra in log if q==p and not extra),list(range(40)))
+    def test_cleared_or_failed_road_loses_its_extra_turns(self):
+        clock=[0.]
+        r=live.Rotation(range(3),clock=lambda:clock[0])
+        for ok,jam in ((True,0),(False,2)):
+            r.done(1,True,0,2);self.assertEqual(r.jams,{1:2})
+            r.done(1,ok,0,jam);self.assertEqual(r.jams,{})
+    def test_only_a_recent_congested_level_earns_extra_turns(self):
+        road=lambda level,age:dict(road=dict(level=level,observed=1000-age))
+        self.assertEqual([live.jam(road(l,10),1000) for l in ('moving','slow','heavy','stopped')],[0,1,2,2])
+        self.assertEqual(live.jam(road('stopped',live.Rotation.JAM_AGE+1),1000),0)
+        self.assertEqual([live.jam(x,1000) for x in (None,{},{'road':None})],[0,0,0])
     def test_held_reading_until_next_turn(self):
         data={
             0:dict(status='recent',sourceTime=100,windowSeconds=14,windowCounts=[3]*8,road={'observed':100}),

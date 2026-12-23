@@ -513,6 +513,15 @@ def process(i,mode,model,external=None,sink=None):
 # Where each camera showed vehicles standing still through a whole turn, kept between visits.
 SPOTS={}
 
+def extra_visit(i,mode):
+    """True for a congested road's second visit in one pass. It updates the map, but leaves the daily ranking and the memory of
+    parked vehicles alone: both count visits, and would take a long standstill for more jams or for parked cars."""
+    return mode=='parallel' and pool is not None and i in pool.rotation.extra
+
+def parked_spots(i,mode):
+    spots=SPOTS.setdefault(i,[])
+    return [list(s) for s in spots] if extra_visit(i,mode) else spots
+
 def segments(i,mode,model,external=None,sink=None):
     profile,gate=profile_for(i)
     def wanted():
@@ -527,7 +536,7 @@ def segments(i,mode,model,external=None,sink=None):
         and BACKGROUND_RATE==5 and getattr(model,'profile',None)=='fast') else None
     if rotation is None:check_bikes=verifier
     tracker=Antapani(getattr(model,'profile','original')) if calibrated else learner(i,gate) if learning else Counter(gate or DEFAULT,rotation=rotation)
-    motion=congestion.Movement(spots=SPOTS.setdefault(i,[]))
+    motion=congestion.Movement(spots=parked_spots(i,mode))
     window=live.Window()
     candidate=None
     last_fit=0
@@ -548,7 +557,7 @@ def segments(i,mode,model,external=None,sink=None):
                 elapsed=0.
                 last_fit=0
             window=live.Window(tracker.counts)
-            motion=congestion.Movement(spots=SPOTS.setdefault(i,[]))
+            motion=congestion.Movement(spots=parked_spots(i,mode))
             tracker.clear()
         changed=time.monotonic()
         last=seq
@@ -651,7 +660,7 @@ def segments(i,mode,model,external=None,sink=None):
             with db() as con:
                 con.execute('INSERT INTO counts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
                     (stamp(),i,mode,round(elapsed-prev,3),json.dumps([[x/640,y/480,u/640,v/480] for x,y,u,v in riders.LINES] if calibrated else gate),*[v-u for v,u in zip(tracker.counts,before)]))
-                if measured:
+                if measured and not extra_visit(i,mode):
                     con.execute('INSERT INTO roads VALUES (?,?,?,?,?,?)',(stamp(),i,measured['level'],measured['seconds'],measured['stopped'],measured['queued']))
         if mode=='rotation':break
         if mode=='parallel':yield .2
