@@ -14,6 +14,17 @@ class Daily(unittest.TestCase):
         self.assertEqual(daily.road_name(1,CAMS[1],LINKS),'Jalan Merdeka')
         self.assertEqual(daily.road_name(3,CAMS[3],LINKS),'Dago 01')
 
+    def test_places_regroup_roads_without_changing_totals(self):
+        counts=[row(8,0,60,40),row(8,1,60,20),row(8,2,60,10),row(9,3,60,30)]
+        roads=[('2026-12-18T08:00',c,'slow') for c in (0,1,2,3)]
+        places={'1':{'street':'Jalan Merdeka','landmark':'Aceh'},'2':{'street':'Jalan Merdeka','landmark':'Aceh'},'3':{'street':'Jalan Dago','landmark':'Dago'}}
+        before=daily.estimate(counts,roads,CAMS,LINKS)
+        after=daily.estimate(counts,roads,CAMS,LINKS,places)
+        self.assertEqual([r['road'] for r in after['roads']],['Jalan Banceuy','Jalan Dago','Jalan Merdeka'])
+        self.assertEqual(after['roads'][2]['cameras'],[1,2])
+        for key in ('vehicles','byType','cameras','hours','gaps','congestionReadings'):self.assertEqual(before[key],after[key])
+        self.assertEqual(daily.road_name(3,CAMS[3],LINKS,places),'Jalan Dago')
+
     def test_skipped_camera_is_left_out(self):
         cams=[*CAMS,{'cctv_name':'TAMAN MUSIK','skip':True}]
         counts=[row(8,0,60,30),row(8,4,60,30)]

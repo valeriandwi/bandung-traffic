@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'site' / 'dist'
 CAM = json.loads((WEB/'cameras.json').read_text())
 ROAD_LINKS = json.loads((WEB/'road-links.json').read_text())
+PLACES = json.loads((WEB/'places.json').read_text())
 PORT = 8765
 LOCAL = f'http://127.0.0.1:{PORT}'
 # Browser origins allowed to call the API through a local reverse proxy.
@@ -722,7 +723,7 @@ def segments(i,mode,model,external=None,sink=None):
 relay=playback.Relay(CAM,fetch)
 PUBLIC_FILES=frozenset("""
     index.html styles.css app.js atlas.js labels.js daily.js vehicles.js player.js
-    cameras.json road-links.json manrope.woff2 manrope-license.txt
+    cameras.json road-links.json places.json manrope.woff2 manrope-license.txt
     maplibre-gl.css maplibre-gl.js maplibre-license.txt leaflet.css leaflet.js
     leaflet-license.txt leaflet.markercluster.js MarkerCluster.css cluster-license.txt
     hls.light.min.js hls-license.txt
@@ -791,7 +792,7 @@ class Handler(BaseHTTPRequestHandler):
             day=query.get('day',[None])[0]
             today=dt.datetime.now(WIB).date().isoformat()
             with db() as con:
-                out=daily.report(con,day,CAM,ROAD_LINKS,
+                out=daily.report(con,day,CAM,ROAD_LINKS,PLACES,
                     today=None if day and query.get('days')==['0'] else today)
             return self.send(dict(out,today=today))
         return self.serve_public(path)
