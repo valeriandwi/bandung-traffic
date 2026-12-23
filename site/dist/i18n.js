@@ -1,0 +1,157 @@
+'use strict';
+// Every word a page shows, in Indonesian (the default) and English. Street names, landmarks and camera labels are data and stay as they are.
+// Pages mark text with data-i / data-i-html / data-i-aria / data-i-title / data-i-ph and call tr('key',{n:1}) from code. {n} marks a value.
+const I18N={
+id:{
+ 'lang.aria':'Bahasa',
+ 'atlas.title':'Bandung · Atlas Lalu Lintas','atlas.name':'Atlas Lalu Lintas',
+ 'daily':'Harian','help.aria':'Tentang dasbor ini','map.aria':'Peta CCTV Bandung','tags.aria':'Volume dan kemacetan lalu lintas',
+ 'search':'Cari jalan atau kamera','browse':'Lihat semua kamera','source':'Sumber','source.aria':'Saring menurut sumber','close':'Tutup',
+ 'f.all':'Semua','f.saved':'Tersimpan','f.measured':'Terukur','f.counting':'Sedang dihitung','f.queued':'Antre','f.failed':'Offline',
+ 'dir.note':'500 di peta · 23 hanya di daftar',
+ 'city':'Seluruh kota','locate.aria':'Pusatkan ke kamera','zoomIn':'Perbesar','zoomOut':'Perkecil','openPanel':'Dasbor','openPanel.title':'Buka dasbor',
+ 'layers.aria':'Lapisan lalu lintas CCTV','layer.aria':'Lapisan lalu lintas','layer.roads':'Kemacetan','layer.volume':'Volume',
+ 'vehicles.on':'Kendaraan aktif','vehicles.off':'Kendaraan nonaktif','labels.on':'Label aktif','labels.off':'Label nonaktif',
+ 'legend.aria':'Tampilkan hanya kamera dengan kondisi ini','clear':'Hapus','clear.aria':'Hapus filter kondisi',
+ 'road.moving':'Lancar','road.slow':'Padat','road.heavy':'Macet','road.stopped':'Berhenti',
+ 'count.aria':'Kendaraan melintas per menit','count.na':'Tak ada',
+ 'volume.key':'Putus-putus · volume dalam kendaraan/menit','cam.unavailable':'Kamera tidak tersedia','held.key':'Pudar · bacaan sebelumnya, sampai 15 menit',
+ 'panel.aria':'Dasbor lalu lintas','panel.close':'Tutup panel',
+ 'activity':'Aktivitas kamera','activity.n':'Aktivitas kamera · {n}','providers':'Kamera penyedia',
+ 'stat.measured':'Terukur','stat.measured.title':'Kamera dengan bacaan langsung atau bacaan terakhir di peta',
+ 'stat.counting':'Sedang dihitung','stat.counting.title':'Kamera yang videonya sedang dianalisis sekarang',
+ 'stat.queued':'Antre','stat.queued.title':'Kamera yang menunggu giliran berikutnya',
+ 'capacity.video':'Hanya video langsung','capacity':'{off} offline · {held} dari kunjungan sebelumnya',
+ 'latest':'Bacaan terbaru','latest.back':'‹ Bacaan terbaru','overview.hint':'Pilih jalan di peta atau cari kamera untuk menonton video langsung.',
+ 'save':'Simpan kamera','locate':'Lihat di peta','coords.none':'Koordinat tidak tersedia',
+ 'player.title':'Pemutar Cimahi Smart City','video.aria':'Kamera jalan langsung','retry':'Coba video lagi','live':'Langsung',
+ 'rate.unit':'kendaraan / menit','crossings':'Kendaraan melintas','vtype':'Jenis kendaraan','total':'Total',
+ 'type.twoWheelers':'Roda dua','type.cars':'Mobil','type.trucks':'Truk','type.buses':'Bus',
+ 'caption':'Perkiraan diperbarui saat kamera dikunjungi sesuai jadwal. Kendaraan yang berdesakan bisa saling menutupi.',
+ 'isola':'Direktori Isola','open.player':'Buka pemutar',
+ 'help.title':'Atlas Lalu Lintas',
+ 'help.intro':'Pilih titik di peta atau cari di daftar kamera kota. Geser untuk menggeser peta, gulir untuk memperbesar, dan seret dengan klik kanan untuk memutar. Pada mode Kemacetan, potongan jalan berwarna menunjukkan perkiraan dari kamera setempat. Garis penuh menunjukkan pergerakan dan antrean. Garis putus-putus menunjukkan jumlah kendaraan melintas per menit saat data pergerakan belum ada atau terlambat. Mode Volume mempertahankan peta jalan kuning dan menampilkan jumlah kendaraan melintas per menit di penanda kamera. Tinggi gedung hanya perkiraan. Pada mode Kemacetan, pilih Lancar, Padat, Macet, atau Berhenti di legenda untuk menampilkan hanya kamera dengan kondisi itu. Boleh memilih lebih dari satu.',
+ 'help.sources.h':'Sumber Bandung Raya',
+ 'help.sources':'<a href="https://isolabandung.or.id/cctv" target="_blank" rel="noopener">Direktori Isola</a> menautkan ke Pelindung, <a href="https://dishub.bandungkab.go.id/cctv/" target="_blank" rel="noopener">Kabupaten Bandung</a>, <a href="https://atcs.bandungbaratkab.go.id/" target="_blank" rel="noopener">Bandung Barat</a>, dan <a href="https://smartcity.cimahikota.go.id/cctv" target="_blank" rel="noopener">Cimahi</a>. Kamera milik Isola sendiri masih dalam pengembangan. Cimahi memakai pemutar terpisah tanpa hitungan lokal. Daftar ini memuat kamera yang koordinatnya belum andal. Ketersediaan bisa berubah.',
+ 'help.activity.h':'Aktivitas kamera',
+ 'help.activity':'Pilih salah satu angka untuk melihat kameranya. Terukur mencakup bacaan dalam satu jam terakhir. Sedang dihitung menunjukkan pengukuran yang sedang berjalan. Antre mencakup kamera yang menunggu giliran berikutnya, termasuk yang sudah punya bacaan.',
+ 'help.live.h':'Kamera langsung',
+ 'help.live':'Pilih potongan jalan, penanda kamera, atau hasil pencarian untuk menonton siaran langsung. Video kamera bisa tertunda. Hitungan diperbarui pada kunjungan terjadwal, jadi bacaan terakhir bisa berbeda dari gambar langsung. Roda dua mencakup sepeda motor dan sepeda.',
+ 'help.veh.h':'Kendaraan di peta',
+ 'help.veh':'Miringkan peta dan perbesar untuk melihat mobil, sepeda motor, dan bus dalam 3D. Animasi memakai hitungan kamera dan perkiraan pergerakan. Kendaraan menyebar di jalan yang lengang dan menumpuk saat antre. Kendaraan yang lebih pudar memakai bacaan sebelumnya atau rata-rata kota. Posisi dan kecepatannya hanya simulasi.',
+ 'help.cond.h':'Kondisi lalu lintas',
+ 'help.cond1':'Kemacetan dihitung dari gerak kendaraan dibandingkan ukuran tiap kendaraan yang terdeteksi, dan dari antrean yang bertahan di dekat garis hitung. Koordinat kamera dan nama jalan di dekatnya memberi kecocokan perkiraan. Warna hanya berlaku untuk area sekitar kamera. Arah lajur, kecepatan dalam km/jam, dan waktu tempuh tidak diperkirakan. Lampu lalu lintas, kendaraan parkir, atau pandangan yang terhalang bisa memengaruhi perkiraan.',
+ 'help.cond2':'Bacaan baru tampil tajam selama 45 detik. Bacaan yang lebih lama memudar dan menampilkan usianya sampai 15 menit. Setelah itu peta menghapus warna lalu lintas. Detail kamera menyimpan bacaan terakhir sampai satu jam. Kamera offline tetap memakai ikon kamera dicoret. Siaran video publik sendiri bisa tertunda.',
+ 'help.cond3':'Penanda berwarna menunjukkan perkiraan jumlah kendaraan yang melewati garis hitung tiap kamera per menit. Hijau berarti 1–19, kuning 20–49, dan merah 50 atau lebih. Abu-abu berarti tidak ada angka atau tidak ada kendaraan tercatat. Perkiraan memakai video minimal 12 detik. Angka rendah bisa berarti antrean atau jalan kosong. Label /menit selalu menunjukkan volume. Warna ini mengukur jumlah kendaraan yang melintas; tidak bisa menunjukkan apakah lalu lintas lancar.',
+ 'help.cond4':'Pilih penanda untuk melihat waktu sampel dan jumlah kendaraan menurut jenis. Label di peta muncul bila ada ruang, dimulai dari yang paling macet. Arahkan kursor ke kamera untuk melihat angka dan waktu bacaannya, atau perbesar untuk melihat lebih banyak label.',
+ 'daily.title':'Lalu lintas harian','day.aria':'Hari','rank.aria':'Urutan peringkat','worst':'Terburuk dulu','best':'Terbaik dulu',
+ 'daily.est':'perkiraan kendaraan melintas','daily.how':'Cara perkiraan dihitung',
+ 'daily.how1':'Setiap kamera dianalisis dalam giliran singkat. Untuk tiap jam, laju kamera adalah jumlah kendaraan yang dihitung dibagi detik video yang dianalisis pada jam itu. Jam yang terlewat memakai laju rata-rata kamera itu sendiri, disesuaikan dengan keramaian jam tersebut di kamera lain. Laju per jam dijumlahkan menjadi satu hari. Jam saat layanan berhenti tidak dihitung.',
+ 'daily.how2':'Totalnya menjumlahkan semua kamera yang terukur, jadi kendaraan yang melewati beberapa kamera dihitung di tiap kamera. Satu jalan menampilkan rata-rata per kamera di jalan itu. Jalan dengan setidaknya 10 bacaan kemacetan pada hari itu diurutkan menurut bacaan tersebut, lalu menurut kendaraan per hari. Sisanya menyusul tanpa peringkat.',
+ 'daily.none':'Belum ada lalu lintas terhitung yang tersimpan untuk {day}.','daily.err':'Lalu lintas harian sedang tidak tersedia. Coba lagi nanti.',
+ 'daily.scope':'{cams} kamera · mencakup {h} dari 24 jam ({hours} WIB) · {n} bacaan kemacetan','hours.none':'tidak ada jam',
+ 'per.day':'{n}/hari','readings.1':'{n} bacaan','readings.n':'{n} bacaan','too.few':', terlalu sedikit untuk diberi peringkat',
+ 'no.reading':'Belum ada bacaan kemacetan','cameras.1':'{n} kamera','cameras.n':'{n} kamera',
+ 'ago.s':'{n} dtk lalu','ago.m':'{n} mnt lalu','ago.h':'{n} jam lalu',
+ 'last.reading':'Bacaan terakhir','no.rate':'Belum ada angka','no.crossings':'Belum ada yang melintas',
+ 'vol.low':'Volume rendah','vol.mid':'Sedang','vol.high':'Volume tinggi','per.min':'{n} kendaraan/menit','rate.short':'{n}/menit','sampling':'Sedang mengukur',
+ 'offline':'Offline','n.crossings':'{n} kendaraan melintas','found.1':'{n} kamera','found.n':'{n} kamera','no.coords':'Tanpa koordinat',
+ 'list.none':'Tidak ada kamera yang cocok dengan filter ini.','measured.s':'diukur {n} dtk',
+ 'when.last':'Bacaan terakhir · {day} · {time} WIB','when.provider':'Hanya video dari penyedia','when.none':'Tidak ada bacaan terkini','when.wait':'Menunggu bacaan lalu lintas berikutnya',
+ 'coverage':'{n} terukur','period':'Bacaan lalu lintas terbaru','load.err':'Atlas tidak dapat dimuat. Muat ulang halaman.',
+ 'tile.err':'Peta tidak dapat dimuat. Periksa koneksi internet.','map2d':'Mode 2D · peta 3D tidak tersedia di browser ini',
+ 'no.estimate':'Belum ada perkiraan','no.data':'Tidak ada data','road.near':'Dekat {name}','road.viewonly':'Hanya tampilan kamera',
+ 'road.footage.vol':'{s} dtk rekaman · Kendaraan melintas per menit selagi menunggu perkiraan kemacetan terbaru.',
+ 'road.footage':'{s} dtk rekaman · {tracks} kendaraan terlacak · Antrean terlihat di {q}% bingkai.','road.approx':' Kecocokan jalan hanya perkiraan.','road.nomatch':' Tidak ada kecocokan jalan yang andal.',
+ 'road.update':'Diperbarui saat kamera dikunjungi sesuai jadwal.','roadviews.1':'{n} tampilan jalan','roadviews.n':'{n} tampilan jalan','volume.prefix':'Volume · ',
+ 'v.car':'mobil','v.moto':'sepeda motor','v.bus':'truk atau bus',
+ 'sim.line':'Simulasi {kind}','sim.between':'antara {a} dan {b}','sim.about':'sekitar {n} kendaraan/menit','sim.city':'rata-rata kota, belum ada bacaan','sim.from':'dari {a}','sim.held':'bacaan terakhir',
+ 'video.unavailable':'Kamera ini sedang tidak tersedia.','video.opening':'Membuka video langsung…','stretch':'Ruas {name}','no.reading.tip':'Belum ada bacaan','vcount':'{n} simulasi · {cams} kamera terhubung · {links} tautan','vcount.off':'{cams} kamera terhubung · {links} tautan'
+},
+en:{
+ 'lang.aria':'Language',
+ 'atlas.title':'Bandung · Traffic Atlas','atlas.name':'Traffic Atlas',
+ 'daily':'Daily','help.aria':'About this dashboard','map.aria':'Bandung CCTV map','tags.aria':'Traffic volume and congestion',
+ 'search':'Search streets or cameras','browse':'Browse all cameras','source':'Source','source.aria':'Filter by source','close':'Close',
+ 'f.all':'All','f.saved':'Saved','f.measured':'Measured','f.counting':'Counting now','f.queued':'On queue','f.failed':'Offline',
+ 'dir.note':'500 mapped · 23 directory only',
+ 'city':'City view','locate.aria':'Center on camera','zoomIn':'Zoom in','zoomOut':'Zoom out','openPanel':'Dashboard','openPanel.title':'Open dashboard',
+ 'layers.aria':'CCTV traffic layers','layer.aria':'Traffic layer','layer.roads':'Congestion','layer.volume':'Volume',
+ 'vehicles.on':'Vehicles on','vehicles.off':'Vehicles off','labels.on':'Labels on','labels.off':'Labels off',
+ 'legend.aria':'Show only cameras with this congestion','clear':'Clear','clear.aria':'Clear congestion filter',
+ 'road.moving':'Moving','road.slow':'Slow','road.heavy':'Heavy','road.stopped':'Stopped',
+ 'count.aria':'Crossings per minute','count.na':'N/A',
+ 'volume.key':'Dashed · volume in vehicles/min','cam.unavailable':'Camera unavailable','held.key':'Faded · earlier reading, up to 15 min',
+ 'panel.aria':'Traffic dashboard','panel.close':'Close panel',
+ 'activity':'Camera activity','activity.n':'Camera activity · {n}','providers':'Provider cameras',
+ 'stat.measured':'Measured','stat.measured.title':'Cameras with a live or last reading on the map',
+ 'stat.counting':'Counting now','stat.counting.title':'Cameras analyzing video in their turn right now',
+ 'stat.queued':'On queue','stat.queued.title':'Cameras waiting for their next turn',
+ 'capacity.video':'Live video only','capacity':'{off} offline · {held} from earlier visits',
+ 'latest':'Latest readings','latest.back':'‹ Latest readings','overview.hint':'Choose a street on the map or search for a camera to watch live video.',
+ 'save':'Save camera','locate':'Locate','coords.none':'Coordinates unavailable',
+ 'player.title':'Cimahi Smart City player','video.aria':'Live street camera','retry':'Retry video','live':'Live',
+ 'rate.unit':'crossings / min','crossings':'Vehicle crossings','vtype':'Vehicle type','total':'Total',
+ 'type.twoWheelers':'Two-wheelers','type.cars':'Cars','type.trucks':'Trucks','type.buses':'Buses',
+ 'caption':'Estimates update on scheduled visits. Dense traffic can hide vehicles.',
+ 'isola':'Isola directory','open.player':'Open player',
+ 'help.title':'Traffic Atlas',
+ 'help.intro':'Choose a point on the map or search the city directory. Drag to pan, scroll to zoom and right-drag to rotate. In Congestion mode the short colored sections show local camera estimates. Solid lines show movement and queues. Dashed lines show crossings per minute when movement data is missing or delayed. Volume mode keeps the yellow street map and shows crossings per minute on camera markers. Building heights are approximate. In Congestion mode, choose Moving, Slow, Heavy or Stopped in the legend to show only those cameras. You can choose more than one.',
+ 'help.sources.h':'Bandung Raya sources',
+ 'help.sources':'The <a href="https://isolabandung.or.id/cctv" target="_blank" rel="noopener">Isola directory</a> links to Pelindung, <a href="https://dishub.bandungkab.go.id/cctv/" target="_blank" rel="noopener">Bandung Regency</a>, <a href="https://atcs.bandungbaratkab.go.id/" target="_blank" rel="noopener">West Bandung</a> and <a href="https://smartcity.cimahikota.go.id/cctv" target="_blank" rel="noopener">Cimahi</a>. Its own cameras are in development. Cimahi uses a separate player without local counts. The list includes cameras without reliable coordinates. Availability changes.',
+ 'help.activity.h':'Camera activity',
+ 'help.activity':'Choose a total to see its cameras. Measured includes readings from the last hour. Counting now shows active measurements. On queue includes cameras waiting for another turn, even when they already have a reading.',
+ 'help.live.h':'Live cameras',
+ 'help.live':'Select a street section, camera marker or search result to watch the live feed. Camera video can be delayed. Counts update on scheduled visits, so the latest reading may show different traffic from the live picture. Two-wheelers include motorcycles and bicycles.',
+ 'help.veh.h':'Vehicles on the map',
+ 'help.veh':'Tilt the map and zoom in to see cars, motorcycles and buses in 3D. The animation uses camera counts and movement estimates. Vehicles spread out on clear roads and bunch up in queues. Fainter vehicles use earlier readings or the city average. Their positions and speeds are simulated.',
+ 'help.cond.h':'Traffic conditions',
+ 'help.cond1':'Congestion uses movement relative to each detected vehicle’s size and the persistence of queues close to the counting line. Camera coordinates and nearby street names give an approximate match. The color applies only to the camera area. No lane bearing, speed in km/h or travel time is inferred. A traffic light, parked vehicles or a blocked view can affect the estimate.',
+ 'help.cond2':'Fresh readings stay sharp for 45 seconds. Older readings fade and show their age for up to 15 minutes. After that, the map clears the traffic color. Camera details keep the last available reading for up to an hour. Offline cameras keep their crossed-out icon. The public video stream itself can be delayed.',
+ 'help.cond3':'Colored markers show the estimated number of vehicles crossing each camera’s counting line per minute. Green means 1–19, amber 20–49 and coral 50 or more. Gray means there is no rate or no recorded crossing. Estimates use at least 12 seconds of video. A low count can indicate a queue or an empty road. A /min label always indicates volume. These colors measure crossings. They cannot tell whether traffic is moving freely.',
+ 'help.cond4':'Choose a marker to see the sample time and vehicle totals by type. Map labels appear where space permits, most congested first. Hover a camera for its rate and reading time, or zoom in for more labels.',
+ 'daily.title':'Daily traffic','day.aria':'Day','rank.aria':'Ranking order','worst':'Worst first','best':'Best first',
+ 'daily.est':'estimated vehicle crossings','daily.how':'How the estimate works',
+ 'daily.how1':'Each camera is analysed in short turns. For every hour, a camera\'s rate is the vehicles it counted divided by the video seconds it analysed in that hour. An hour the camera missed uses its own average rate scaled by how busy that hour was at the other cameras. The hourly rates add up to the day. Hours when the service was stopped are left out.',
+ 'daily.how2':'The total adds every measured camera, so a vehicle passing several cameras is counted at each one. A road shows the average per camera on that road. Roads with at least 10 congestion readings that day are ranked by them, then by vehicles per day. The others follow without a rank.',
+ 'daily.none':'No counted traffic saved for {day} yet.','daily.err':'Daily traffic is temporarily unavailable. Please try again.',
+ 'daily.scope':'{cams} cameras · covers {h} of 24 hours ({hours} WIB) · {n} congestion readings','hours.none':'no hours',
+ 'per.day':'{n}/day','readings.1':'{n} reading','readings.n':'{n} readings','too.few':', too few to rank',
+ 'no.reading':'No congestion reading','cameras.1':'{n} camera','cameras.n':'{n} cameras',
+ 'ago.s':'{n} s ago','ago.m':'{n} min ago','ago.h':'{n} h ago',
+ 'last.reading':'Last reading','no.rate':'No rate','no.crossings':'No crossings',
+ 'vol.low':'Low volume','vol.mid':'Moderate','vol.high':'High volume','per.min':'{n} crossings/min','rate.short':'{n}/min','sampling':'Sampling',
+ 'offline':'Offline','n.crossings':'{n} crossings','found.1':'{n} camera','found.n':'{n} cameras','no.coords':'No coordinates',
+ 'list.none':'No cameras match this filter.','measured.s':'{n} s measured',
+ 'when.last':'Last reading · {day} · {time} WIB','when.provider':'Provider video only','when.none':'No current reading','when.wait':'Awaiting next traffic reading',
+ 'coverage':'{n} measured','period':'Latest traffic readings','load.err':'Could not load the atlas. Refresh the page.',
+ 'tile.err':'Map tile unavailable. Check your connection.','map2d':'2D mode · 3D map unavailable in this browser',
+ 'no.estimate':'No estimate','no.data':'No data','road.near':'Near {name}','road.viewonly':'Camera view only',
+ 'road.footage.vol':'{s} s of footage · Crossings per minute while waiting for a current congestion estimate.',
+ 'road.footage':'{s} s of footage · {tracks} tracks · Queue visible in {q}% of frames.','road.approx':' Approximate road match.','road.nomatch':' No reliable road match.',
+ 'road.update':'Traffic updates on scheduled visits.','roadviews.1':'{n} road view','roadviews.n':'{n} road views','volume.prefix':'Volume · ',
+ 'v.car':'car','v.moto':'motorcycle','v.bus':'truck or bus',
+ 'sim.line':'Simulated {kind}','sim.between':'between {a} and {b}','sim.about':'about {n} crossings/min','sim.city':'city average, no reading','sim.from':'from {a}','sim.held':'last reading',
+ 'video.unavailable':'This camera is temporarily unavailable.','video.opening':'Opening live video…','stretch':'{name}\'s stretch','no.reading.tip':'No reading','vcount':'{n} simulated · {cams} cameras linked · {links} links','vcount.off':'{cams} cameras linked · {links} links'
+}};
+let lang='id';
+const tr=(key,vars={})=>I18N[lang][key].replace(/\{(\w+)\}/g,(_,k)=>vars[k]);
+if(typeof document!=='undefined'){
+ const asked=new URLSearchParams(location.search).get('lang');
+ let kept=null;try{kept=localStorage.getItem('atlas-lang')}catch{}
+ // ?lang= is for shared links and is never saved. Only the switch saves a choice.
+ lang=[asked,kept].find(l=>Object.hasOwn(I18N,l))||'id';
+ document.documentElement.lang=lang;
+ for(const [attr,set] of [['i',(e,s)=>e.textContent=s],['i-html',(e,s)=>e.innerHTML=s],['i-aria',(e,s)=>e.setAttribute('aria-label',s)],['i-title',(e,s)=>e.title=s],['i-ph',(e,s)=>e.placeholder=s]])
+  for(const e of document.querySelectorAll('[data-'+attr+']'))set(e,tr(e.getAttribute('data-'+attr)));
+ for(const b of document.querySelectorAll('[data-lang]')){
+  b.setAttribute('aria-pressed',String(b.dataset.lang===lang));
+  b.onclick=()=>{
+   try{localStorage.setItem('atlas-lang',b.dataset.lang)}catch{}
+   if(b.dataset.lang===lang&&!asked)return;
+   const url=new URL(location.href);url.searchParams.delete('lang');
+   location.replace(url)
+  }
+ }
+}
+if(typeof module!=='undefined')module.exports=I18N;

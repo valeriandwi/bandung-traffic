@@ -147,3 +147,8 @@ header .circle{width:30px;height:30px}header .circle.wide{width:auto;padding:0 1
 #readings small{display:block;margin-top:3px;color:var(--m);font-weight:400}
 #readings b{color:var(--tone);font-size:.85rem;white-space:nowrap}
 #networkStats button:disabled{cursor:default;text-decoration:none}
+
+/* Language switch, shared by both pages. */
+.lang{display:flex;border:1px solid var(--border);border-radius:17px;overflow:hidden}
+.lang button{border-radius:0;padding:0 10px;height:32px;min-width:38px}
+.lang [aria-pressed=true],.lang [aria-pressed=true]:hover{color:#151515;background:var(--y)}

@@ -3,15 +3,15 @@
 (()=>{
 const box=document.querySelector('#daily'),pick=box.querySelector('#dailyDay');
 const COLOR={moving:'#37de89',slow:'#ffb32c',heavy:'#ff4d48',stopped:'#bb1744'};
-const NAME={moving:'Moving',slow:'Slow',heavy:'Heavy',stopped:'Stopped'};
-const TYPES={twoWheelers:'Two-wheelers',cars:'Cars',trucks:'Trucks',buses:'Buses'};
-const fmt=n=>n==null?'—':n.toLocaleString('en-US');
+const NAME={moving:tr('road.moving'),slow:tr('road.slow'),heavy:tr('road.heavy'),stopped:tr('road.stopped')};
+const TYPES={twoWheelers:tr('type.twoWheelers'),cars:tr('type.cars'),trucks:tr('type.trucks'),buses:tr('type.buses')};
+const locale=lang==='id'?'id-ID':'en-GB',fmt=n=>n==null?'—':n.toLocaleString(lang==='id'?'id-ID':'en-US');
 let report=null,order='worst',selection=0,calendarDay='',refreshAfter=0;
 const saved=new Map(),pending=new Map();
-const dateLabel=new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Jakarta'});
+const dateLabel=new Intl.DateTimeFormat(locale,{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Jakarta'});
 const wibDay=()=>new Date(Date.now()+7*3600000).toISOString().slice(0,10);
 const hours=list=>{
- if(!list.length)return 'no hours';
+ if(!list.length)return tr('hours.none');
  const spans=[];let start=list[0],prev=list[0];
  for(const h of list.slice(1).concat(99)){if(h!==prev+1){spans.push(start===prev?`${String(start).padStart(2,'0')}:00`:`${String(start).padStart(2,'0')}:00–${String(prev+1).padStart(2,'0')}:00`);start=h}prev=h}
  return spans.join(', ');
@@ -19,9 +19,9 @@ const hours=list=>{
 function show(){
  const empty=!report||(!report.cameras&&!report.roads.length);
  box.querySelector('#dailyEmpty').hidden=!empty;box.querySelector('#dailyBody').hidden=empty;
- if(empty){box.querySelector('#dailyEmpty').textContent=report?`No counted traffic saved for ${report.day} yet.`:'Daily traffic is temporarily unavailable. Please try again.';return}
+ if(empty){box.querySelector('#dailyEmpty').textContent=report?tr('daily.none',{day:report.day}):tr('daily.err');return}
  box.querySelector('#dailyVehicles').textContent=fmt(report.vehicles);
- box.querySelector('#dailyScope').textContent=`${report.cameras} cameras · covers ${report.hours.length} of 24 hours (${hours(report.hours)} WIB) · ${fmt(report.congestionReadings)} congestion readings`;
+ box.querySelector('#dailyScope').textContent=tr('daily.scope',{cams:report.cameras,h:report.hours.length,hours:hours(report.hours),n:fmt(report.congestionReadings)});
  box.querySelector('#dailyTypes').innerHTML=Object.entries(report.byType).map(([k,v])=>`<span>${TYPES[k]}<b>${fmt(v)}</b></span>`).join('');
  const rated=report.roads.filter(r=>r.rank!=null),rest=report.roads.filter(r=>r.rank==null);
  const roads=order==='worst'?report.roads:[...rated].reverse().concat(rest);
@@ -29,7 +29,7 @@ function show(){
  for(const r of roads){
   const li=document.createElement('li');
   const bar=r.share?`<span class="bar">${Object.keys(COLOR).map(l=>`<i style="width:${r.share[l]}%;background:${COLOR[l]}"></i>`).join('')}</span>`:'';
-  li.innerHTML=`<span class="rank">${r.rank??'—'}</span><span class="name"></span><span class="volume">${r.vehicles==null?'—':fmt(r.vehicles)+'/day'}</span><span class="detail">${r.level?`<span class="level" style="--road:${COLOR[r.level]}">${NAME[r.level]}</span>${bar}<span>${r.readings} reading${r.readings===1?'':'s'}${r.rank==null?', too few to rank':''}</span>`:'<span>No congestion reading</span>'}<span>${r.cameras.length} camera${r.cameras.length>1?'s':''}</span></span>`;
+  li.innerHTML=`<span class="rank">${r.rank??'—'}</span><span class="name"></span><span class="volume">${r.vehicles==null?'—':tr('per.day',{n:fmt(r.vehicles)})}</span><span class="detail">${r.level?`<span class="level" style="--road:${COLOR[r.level]}">${NAME[r.level]}</span>${bar}<span>${tr(r.readings===1?'readings.1':'readings.n',{n:r.readings})}${r.rank==null?tr('too.few'):''}</span>`:'<span>'+tr('no.reading')+'</span>'}<span>${tr(r.cameras.length>1?'cameras.n':'cameras.1',{n:r.cameras.length})}</span></span>`;
   li.querySelector('.name').textContent=r.road;
   list.append(li);
  }

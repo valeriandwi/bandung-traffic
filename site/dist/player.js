@@ -28,7 +28,7 @@ const Player=(()=>{
    if(current!==session)return;
    stop();
    feedResult(i,false);icon.hidden=false;
-   message.textContent='This camera is temporarily unavailable.';
+   message.textContent=tr('video.unavailable');
    blank.hidden=retry.hidden=false;
    retry.onclick=()=>watch(i,cam);
   }
@@ -36,7 +36,7 @@ const Player=(()=>{
    if(current!==session)return;
    clearTimeout(timer);
    icon.hidden=!offline(i);
-   message.textContent='Opening live video…';
+   message.textContent=tr('video.opening');
    blank.hidden=false;retry.hidden=badge.hidden=true;
    timer=setTimeout(unavailable,30000);
   }

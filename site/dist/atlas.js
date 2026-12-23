@@ -42,7 +42,7 @@ function updateAvailability(){
  }
 }
 const OFFLINE_ICON='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.5" fill="#24272b" stroke="#08090a" stroke-width="2"/><circle cx="12" cy="12" r="9.3" fill="none" stroke="#959da6" stroke-width=".9"/><path d="M6.4 9.4h7.6v5.2H6.4zM14.6 11.2l3.2-1.9v5.4l-3.2-1.9z" fill="#d3d7dc"/><path d="M6.6 6.6l10.8 10.8" stroke="#08090a" stroke-width="3.4" stroke-linecap="round"/><path d="M6.6 6.6l10.8 10.8" stroke="#ff7069" stroke-width="1.8" stroke-linecap="round"/></svg>');
-const hoverText=i=>offline(i)?'Camera unavailable':null;
+const hoverText=i=>offline(i)?tr('cam.unavailable'):null;
 const yellowRoads=['match',['get','class'],['motorway','trunk','primary','secondary'],'#fff21b',['tertiary','minor'],'#c4ae1c','#68632c'];
 const neutralRoads=['match',['get','class'],['motorway','trunk','primary','secondary'],'#858b91',['tertiary','minor'],'#60656a','#383d41'];
 const mapStyle={version:8,glyphs:'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',light:{anchor:'viewport',color:'#fff',intensity:.62,position:[1.3,205,40]},
@@ -105,7 +105,7 @@ function fallback(){
  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{className:'fallback',maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(flat);
  flat.on('move zoom resize',scheduleTags);
  markers=L.markerClusterGroup({maxClusterRadius:30,iconCreateFunction:c=>L.divIcon({className:'cluster',html:c.getChildCount(),iconSize:[34,34]})}).addTo(flat);
- $('#tilt').hidden=true;$('#notice').hidden=false;$('#notice').textContent='2D mode · 3D map unavailable in this browser';refreshMap()
+ $('#tilt').hidden=true;$('#notice').hidden=false;$('#notice').textContent=tr('map2d');refreshMap()
 }
 function initMap(){
  $('#offlineGlyph').src=OFFLINE_ICON;
@@ -116,7 +116,7 @@ function initMap(){
  map=new maplibregl.Map({container:'map',style:mapStyle,center:at(mapped(id)?id:0),zoom:15.4,pitch:57,bearing:-27,maxPitch:72,minZoom:8,maxZoom:19,attributionControl:false});
  map.addControl(new maplibregl.AttributionControl({compact:true}));
  map.easeTo({center:at(mapped(id)?id:0),offset:pad(),duration:0});
- map.on('error',e=>{console.warn(e.error);if(e.sourceId==='city'&&!map.isSourceLoaded('city')){ $('#notice').hidden=false;$('#notice').textContent='Map tile unavailable. Check your connection.' }});
+ map.on('error',e=>{console.warn(e.error);if(e.sourceId==='city'&&!map.isSourceLoaded('city')){ $('#notice').hidden=false;$('#notice').textContent=tr('tile.err') }});
  map.once('load',()=>{
  ready=true;$('#notice').hidden=true;map.on('move',scheduleTags);scheduleTags();
  setupRoads();
@@ -200,10 +200,10 @@ function paintTags(){
   if(!card&&!road&&!m.usable)continue;
   const pt=flat?flat.latLngToContainerPoint(at(i).reverse()):map.project(at(i));
   if(pt.x<0||pt.x>box.width||pt.y<0||pt.y>box.height)continue;
-  const flow=m.rate===null?'':m.rate+'/min',observed=(road?road.observed:row.sourceTime)||0;
-  const status=off?'Offline':road?road.text:roadMode?'No estimate':flow||(m.usable?'Sampling':'No data');
+  const flow=m.rate===null?'':tr('rate.short',{n:m.rate}),observed=(road?road.observed:row.sourceTime)||0;
+  const status=off?tr('offline'):road?road.text:roadMode?tr('no.estimate'):flow||(m.usable?tr('sampling'):tr('no.data'));
   const name=streetName(i),rate=card&&!off&&flow!==status?flow:'';
-  const age=card&&!off&&observed?ago(currentTime()-observed)+' ago':'';
+  const age=card&&!off&&observed?ago(currentTime()-observed):'';
   const w=Math.ceil(card
    ?Math.min(238,Math.max(108,24+Math.max(textWidth(name,'750 14px'),textWidth(status,'800 13px')+textWidth(rate+age,'650 12px')+(rate?5:0)+(age?21:0))))
    :Math.min(200,46+textWidth(name+status,'500 13px')));
@@ -262,7 +262,7 @@ function paintTags(){
 $('#tagToggle').onclick=()=>{
  tagsOn=!tagsOn;
  $('#tagToggle').setAttribute('aria-pressed',String(tagsOn));
- $('#tagToggle').textContent=tagsOn?'Labels on':'Labels off';
+ $('#tagToggle').textContent=tagsOn?tr('labels.on'):tr('labels.off');
  if(ready&&map.getLayer('street-names'))map.setLayoutProperty('street-names','visibility',tagsOn?'visible':'none');
  setHover(null);
  if(!tagsOn)$('#mapTags').replaceChildren();
@@ -270,7 +270,7 @@ $('#tagToggle').onclick=()=>{
 };
 window.addEventListener('resize',scheduleTags);
 let roadMode=true,roadLinks={},roadGroup=null;
-const roadKey={moving:['Moving','#37de89'],slow:['Slow','#ffb32c'],heavy:['Heavy','#ff4d48'],stopped:['Stopped','#bb1744']};
+const roadKey={moving:[tr('road.moving'),'#37de89'],slow:[tr('road.slow'),'#ffb32c'],heavy:[tr('road.heavy'),'#ff4d48'],stopped:[tr('road.stopped'),'#bb1744']};
 // Congestion levels the map is limited to. Empty shows every camera.
 let statuses=[];
 try{statuses=Object.keys(roadKey).filter(l=>JSON.parse(localStorage.getItem('atlas-statuses')||'[]').includes(l))}catch{}
@@ -355,7 +355,7 @@ function setupRoads(){
  Vehicles.setup()
 }
 function roadWhen(r){
- return (r.volume?'Volume · ':'')+ago(r.age)+' ago'
+ return (r.volume?tr('volume.prefix'):'')+ago(r.age)
 }
 function updateRoads(){
  const data=roadFeatures();
@@ -381,12 +381,12 @@ function showRoads(){
  hide('#volumeKey',!roadMode||!Object.keys(roadLinks).some(i=>inRegion(i)&&condition(i)?.volume));
  if(roadMode){
   const n=visible.length;
-  text('#coverage',n+(n===1?' road view':' road views'));
+  text('#coverage',n===1?tr('roadviews.1',{n}):tr('roadviews.n',{n}));
   $('#roadCard').style.setProperty('--road',r?.color||'#919da9');
-  text('#roadName',link?'Near '+link.name:'Camera view only');
-  text('#roadLevel',r?r.text:'No estimate');
+  text('#roadName',link?tr('road.near',{name:link.name}):tr('road.viewonly'));
+  text('#roadLevel',r?r.text:tr('no.estimate'));
   text('#roadTime',r?roadWhen(r):'');
-  text('#roadDetail',r?.volume?r.seconds+' s of footage · Crossings per minute while waiting for a current congestion estimate.':r?r.seconds+' s of footage · '+r.tracks+' tracks · Queue visible in '+r.queued+'% of frames.'+(link?' Approximate road match.':' No reliable road match.'):'Traffic updates on scheduled visits.');
+  text('#roadDetail',r?.volume?tr('road.footage.vol',{s:r.seconds}):r?tr('road.footage',{s:r.seconds,tracks:r.tracks,q:r.queued})+(link?tr('road.approx'):tr('road.nomatch')):tr('road.update'));
  }
 }
 document.querySelectorAll('[data-layer]').forEach(b=>b.onclick=()=>{

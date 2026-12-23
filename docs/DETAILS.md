@@ -4,7 +4,7 @@ The full reference for the dashboard, detectors, calibration and benchmarks. Sta
 
 ## Run the monitor
 
-Run `.venv/bin/python traffic.py --open` from this folder with the dependencies installed, or double-click **Start Bandung.command** on macOS. The dashboard opens at [127.0.0.1:8765](http://127.0.0.1:8765/). The default database is `counts.sqlite`. To use the earlier sampler's history and calibration instead, stop any running monitor and use `.venv/bin/python traffic.py --database data/vps.sqlite --open` if that file exists. The two databases stay separate. Past completed samples remain available in SQLite. The live map only uses timestamped observations from the active monitor and its saved recent readings.
+Run `.venv/bin/python traffic.py --open` from this folder with the dependencies installed, or double-click **Start Bandung.command** on macOS. The map dashboard opens at [127.0.0.1:8765/atlas](http://127.0.0.1:8765/atlas) (the root address shows it too for now). The default database is `counts.sqlite`. To use the earlier sampler's history and calibration instead, stop any running monitor and use `.venv/bin/python traffic.py --database data/vps.sqlite --open` if that file exists. The two databases stay separate. Past completed samples remain available in SQLite. The live map only uses timestamped observations from the active monitor and its saved recent readings.
 
 On a small Linux VPS, see the [systemd setup](../VPS.md). It runs the same program with one rotation slot.
 

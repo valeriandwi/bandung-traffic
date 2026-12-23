@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="id"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101112">
+<title data-i="atlas.title">Bandung · Atlas Lalu Lintas</title>
+ <link rel="stylesheet" href="maplibre-gl.css"><link rel="stylesheet" href="leaflet.css"><link rel="stylesheet" href="MarkerCluster.css"><link rel="stylesheet" href="styles.css">
+</head><body>
+<header><div class="brand"><svg width="35" height="35" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="4"><path d="M2 29 15 6h6L8 29zm13 0L25 12l9 17H22l4-7"/></svg>Bandung<span data-i="atlas.name">Atlas Lalu Lintas</span></div>
+<div class="group"><time id="clock"></time><div class="lang" role="group" data-i-aria="lang.aria"><button data-lang="id">ID</button><button data-lang="en">EN</button></div><button id="dailyOpen" class="circle wide" data-i="daily">Harian</button><button id="help" data-i-aria="help.aria" class="circle">?</button></div></header>
+<main><div id="map" data-i-aria="map.aria"></div><div id="mapTags" role="group" data-i-aria="tags.aria"></div><div id="notice" hidden></div>
+<div id="explore">
+<div class="search"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="query" type="search" data-i-ph="search" data-i-aria="search"><button id="listToggle" data-i-title="browse">523</button></div>
+<div class="regions"><label for="region" data-i="source">Sumber</label><select id="region" data-i-aria="source.aria">
+<option value="">Bandung Raya · 464</option><option value="Kota Bandung">Pelindung · 377</option><option value="Kabupaten Bandung">Kab. Bandung · 12</option><option value="Bandung Barat">Bandung Barat · 58</option><option value="Kota Cimahi">Cimahi · 17</option>
+</select></div>
+<div class="dropdown" hidden><div class="row"><strong id="found"></strong><button id="done" data-i="close">Tutup</button></div><div id="filters"><button data-f="all" class="on" data-i="f.all">Semua</button><button data-f="saved" data-i="f.saved">Tersimpan</button><button data-f="measured" data-i="f.measured">Terukur</button><button data-f="counting" data-i="f.counting">Sedang dihitung</button><button data-f="queued" data-i="f.queued">Antre</button><button data-f="failed" data-i="f.failed">Offline</button></div><div id="list"></div><small data-i="dir.note">500 di peta · 23 hanya di daftar</small></div>
+</div>
+<div class="nav"><button id="city" data-i="city">Seluruh kota</button><button id="locate" data-i-title="locate.aria" data-i-aria="locate.aria"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg></button><button id="tilt" class="on">3D</button><button id="plus" data-i-aria="zoomIn">+</button><button id="minus" data-i-aria="zoomOut">−</button><button id="openPanel" hidden data-i-title="openPanel.title" data-i="openPanel">Dasbor</button></div>
+<section class="key" data-i-aria="layers.aria">
+<div class="keyTitle"><div class="modeSwitch" role="group" data-i-aria="layer.aria"><button data-layer="roads" class="on" aria-pressed="true" data-i="layer.roads">Kemacetan</button><button data-layer="volume" aria-pressed="false" data-i="layer.volume">Volume</button></div><button id="vehicleToggle" aria-pressed="true" data-i="vehicles.on">Kendaraan aktif</button><span id="vehicleCount" aria-live="off"></span><button id="tagToggle" aria-pressed="true" data-i="labels.on">Label aktif</button></div>
+<div id="roadLegend" class="swatches" role="group" data-i-aria="legend.aria"><button data-status="moving" aria-pressed="false"><i></i><span data-i="road.moving">Lancar</span> <b></b></button><button data-status="slow" aria-pressed="false"><i></i><span data-i="road.slow">Padat</span> <b></b></button><button data-status="heavy" aria-pressed="false"><i></i><span data-i="road.heavy">Macet</span> <b></b></button><button data-status="stopped" aria-pressed="false"><i></i><span data-i="road.stopped">Berhenti</span> <b></b></button><button id="clearStatuses" data-i-aria="clear.aria" data-i="clear" hidden>Hapus</button></div>
+<div class="swatches" id="countLegend" hidden data-i-aria="count.aria"><span><i></i>1–19</span><span><i></i>20–49</span><span><i></i>50+</span><span><i></i><span data-i="count.na">Tak ada</span></span></div>
+<div class="offlineKey" id="volumeKey" hidden><i></i><span data-i="volume.key">Putus-putus · volume dalam kendaraan/menit</span></div>
+<div class="offlineKey" id="offlineKey" hidden><img id="offlineGlyph" alt=""><span data-i="cam.unavailable">Kamera tidak tersedia</span></div>
+<div class="offlineKey heldKey" id="heldKey" hidden><i></i><span data-i="held.key">Pudar · bacaan sebelumnya, sampai 15 menit</span></div>
+<div class="keySource"><span id="samplePeriod"></span><span id="coverage"></span></div>
+</section>
+<aside data-i-aria="panel.aria">
+<button id="closePanel" class="panelClose" data-i-title="panel.close" data-i-aria="panel.close">×</button>
+<section id="network" data-i-aria="activity">
+ <div class="networkTop"><strong id="scope">Camera activity</strong></div>
+ <div id="networkStats"><div><button data-directory="measured" data-i-title="stat.measured.title"><b id="recent">—</b><span data-i="stat.measured">Terukur</span></button></div><div><button data-directory="counting" data-i-title="stat.counting.title"><b id="counting">—</b><span data-i="stat.counting">Sedang dihitung</span></button></div><div><button data-directory="queued" data-i-title="stat.queued.title"><b id="pending">—</b><span data-i="stat.queued">Antre</span></button></div></div>
+ <p id="capacity"></p>
+</section>
+<section id="overview">
+ <label data-i="latest">Bacaan terbaru</label>
+ <div id="readings"></div>
+ <p id="overviewHint" data-i="overview.hint">Pilih jalan di peta atau cari kamera untuk menonton video langsung.</p>
+</section>
+<div id="cameraDetail" hidden>
+<button id="backToReadings" data-i="latest.back">‹ Bacaan terbaru</button>
+<div class="row"><label id="agency"></label><button id="save" data-i-title="save" data-i-aria="save">☆</button></div>
+<h1 id="name"></h1>
+<div class="row meta"><span id="coords"></span><button id="center" data-i="locate">Lihat di peta</button></div>
+<div id="picture">
+<iframe id="viewer" hidden data-i-title="player.title" referrerpolicy="no-referrer" allow="autoplay; fullscreen" sandbox="allow-scripts allow-same-origin" allowfullscreen></iframe>
+<video hidden playsinline muted autoplay controls preload="none" data-i-aria="video.aria"></video>
+<div id="blank" hidden><img id="unavailableIcon" width="44" height="44" alt="" hidden><span id="playerMessage" role="status"></span><button id="retryVideo" data-i="retry" hidden>Coba video lagi</button></div>
+<span class="tag" id="badge" data-i="live" hidden>Langsung</span>
+</div>
+<div class="row meta"><span id="when"></span></div>
+<div id="previousReading" hidden></div>
+<section id="roadCard" hidden aria-label="CCTV congestion estimate">
+<div class="roadHead"><strong id="roadLevel"></strong><span id="roadTime"></span></div>
+<div id="roadName"></div><div id="roadDetail"></div></section>
+<div id="volumeCard" hidden><div class="volNumbers"><strong id="rate"></strong><span data-i="rate.unit">kendaraan / menit</span><b id="level"></b></div><div class="volBar"><i></i><i></i><i></i></div></div>
+<div id="stats">
+<div class="row metric"><div><label data-i="crossings">Kendaraan melintas</label><div id="total">—</div></div><div id="duration"></div></div>
+<table><thead><tr><th data-i="vtype">Jenis kendaraan</th><th data-i="total">Total</th></tr></thead><tbody></tbody></table>
+<p id="caption"></p></div>
+<div class="credit"><a id="provider" href="https://pelindung.bandung.go.id/" target="_blank" rel="noopener">Pelindung Bandung</a><span>·</span><a href="https://isolabandung.or.id/cctv" target="_blank" rel="noopener" data-i="isola">Direktori Isola</a></div></div></aside></main>
+<dialog><div class="row"><h2 data-i="help.title">Atlas Lalu Lintas</h2><button id="close" data-i="close">Tutup</button></div>
+<p data-i-html="help.intro"></p>
+<h3 data-i="help.sources.h"></h3>
+<p data-i-html="help.sources"></p>
+<h3 data-i="help.activity.h"></h3><p data-i="help.activity"></p>
+<h3 data-i="help.live.h"></h3><p data-i="help.live"></p>
+<h3 data-i="help.veh.h"></h3><p data-i="help.veh"></p>
+<h3 data-i="help.cond.h"></h3><p data-i="help.cond1"></p><p data-i="help.cond2"></p><p data-i="help.cond3"></p><p data-i="help.cond4"></p>
+</dialog>
+<dialog id="daily" aria-labelledby="dailyTitle"><div class="row"><h2 id="dailyTitle" data-i="daily.title">Lalu lintas harian</h2><button id="dailyClose" data-i="close">Tutup</button></div>
+<div class="row dailyPick"><select id="dailyDay" data-i-aria="day.aria"></select><div class="modeSwitch" role="group" data-i-aria="rank.aria"><button data-order="worst" class="on" aria-pressed="true" data-i="worst">Terburuk dulu</button><button data-order="best" aria-pressed="false" data-i="best">Terbaik dulu</button></div></div>
+<p id="dailyEmpty" hidden></p>
+<div id="dailyBody" hidden>
+<div class="dailyTotal"><strong id="dailyVehicles">—</strong><span data-i="daily.est">perkiraan kendaraan melintas</span></div>
+<p id="dailyScope" class="dailyNote"></p>
+<div id="dailyTypes" class="dailyTypes"></div>
+<ol id="dailyRoads" class="dailyRoads"></ol>
+<details><summary data-i="daily.how">Cara perkiraan dihitung</summary><p data-i="daily.how1"></p><p data-i="daily.how2"></p></details>
+</div></dialog>
+<script src="i18n.js"></script><script src="maplibre-gl.js"></script><script src="leaflet.js"></script><script src="leaflet.markercluster.js"></script><script src="labels.js"></script><script src="atlas.js"></script><script src="vehicles.js"></script><script src="hls.light.min.js"></script><script src="player.js"></script><script src="app.js"></script><script src="daily.js"></script>
+</body></html>
