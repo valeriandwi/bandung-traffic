@@ -34,6 +34,7 @@ $('#help').onclick=()=>modal.showModal();
 $('#close').onclick=()=>modal.close();
 function currentTime(){return Date.now()/1000+offset}
 const FRESH=45, MAP_LIMIT=15*60, HISTORY_LIMIT=60*60, VOLUME_SECONDS=12;
+const ago=s=>s<90?tr('ago.s',{n:Math.max(0,Math.round(s))}):s<5400?tr('ago.m',{n:Math.round(s/60)}):tr('ago.h',{n:Math.round(s/3600)});
 // Keep the last usable sample across polling gaps and the start of the next turn.
 // Only video timestamps determine expiry. Receiving the same row never extends it.
 const lastReadings=new Map();

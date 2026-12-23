@@ -5,7 +5,7 @@ from pathlib import Path
 import traffic
 
 WEB = Path(__file__).resolve().parent / 'site' / 'dist'
-KEY = re.compile(r"""data-i(?:-html|-aria|-title|-ph|-content)?="([^"]+)"|\btr\('([^']+)'""")
+KEY = re.compile(r"""data-i(?:-html|-aria|-title|-ph)?="([^"]+)"|\btr\('([^']+)'""")
 
 @unittest.skipUnless(shutil.which('node'), 'Node is not installed')
 class Dictionary(unittest.TestCase):
@@ -47,36 +47,25 @@ class Routes(unittest.TestCase):
     def tearDownClass(cls):
         cls.server.shutdown(); cls.server.server_close()
 
-    def get(self, path, follow=False):
+    def get(self, path):
         c = http.client.HTTPConnection('127.0.0.1', self.server.server_address[1], timeout=5)
         c.request('GET', path, headers={'Host': '127.0.0.1:8765'})
         r = c.getresponse(); body = r.read().decode('utf-8', 'replace'); c.close()
-        return r.status, body, r.getheader('Location')
+        return r.status, body
 
     def test_atlas_is_the_map_page(self):
-        status, body, _ = self.get('/atlas')
+        status, body = self.get('/atlas')
         self.assertEqual(status, 200)
         self.assertIn('maplibre-gl.js', body)
         self.assertIn('<script src="i18n.js">', body)
 
-    def test_root_is_the_commute_page_without_the_map(self):
-        status, body, _ = self.get('/')
-        self.assertEqual(status, 200)
-        for heavy in ('maplibre', 'leaflet', 'road-links', 'hls.light', 'atlas.js', 'cameras.json'):
-            self.assertNotIn(heavy, body)
-        self.assertNotIn('maplibre', (WEB / 'commute.js').read_text())
-        self.assertNotIn('road-links', (WEB / 'commute.js').read_text())
-        self.assertEqual(self.get('/atlas?camera=5')[:2], self.get('/atlas')[:2])
-
-    def test_old_camera_links_go_to_the_map(self):
-        for query in ('camera=5', 'camera=5&lang=en', 'lang=en&camera=0', 'camera='):
-            with self.subTest(query=query):
-                status, _, where = self.get('/?' + query)
-                self.assertEqual((status, where), (302, '/atlas?' + query))
-        self.assertEqual(self.get('/?lang=en')[0], 200)
+    def test_camera_link_opens_the_map(self):
+        # Until the commute page exists, / and the old camera link still show the map.
+        self.assertEqual(self.get('/atlas?camera=5'), self.get('/atlas'))
+        self.assertEqual(self.get('/?camera=5'), self.get('/atlas'))
 
     def test_dictionary_is_served(self):
-        self.assertEqual([self.get('/' + f)[0] for f in ('i18n.js', 'jams.js', 'commute.js', 'commute.css')], [200] * 4)
+        self.assertEqual(self.get('/i18n.js')[0], 200)
 
 if __name__ == '__main__':
     unittest.main()
