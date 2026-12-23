@@ -722,15 +722,15 @@ def segments(i,mode,model,external=None,sink=None):
 # The viewer can read current measurements but cannot alter the scheduler.
 relay=playback.Relay(CAM,fetch)
 PUBLIC_FILES=frozenset("""
-    atlas.html styles.css i18n.js app.js atlas.js labels.js daily.js vehicles.js player.js
+    index.html commute.css commute.js jams.js atlas.html styles.css i18n.js app.js atlas.js labels.js daily.js vehicles.js player.js
     cameras.json road-links.json places.json manrope.woff2 manrope-license.txt
     maplibre-gl.css maplibre-gl.js maplibre-license.txt leaflet.css leaflet.js
     leaflet-license.txt leaflet.markercluster.js MarkerCluster.css cluster-license.txt
     hls.light.min.js hls-license.txt
 """.split())
 
-# The map page is at /atlas. Until the commute page exists, / shows the map too.
-PAGES={'/':'atlas.html','/atlas':'atlas.html'}
+# The commute page is at /, the map at /atlas.
+PAGES={'/':'index.html','/atlas':'atlas.html'}
 
 
 def public_status(rows, now, *, rotation=False):
@@ -773,6 +773,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         self.send(code=405)
     def serve_public(self,path):
+        query=urlsplit(self.path).query
+        if path=='/' and 'camera' in parse_qs(query,keep_blank_values=True):
+            # Old links such as /?camera=12 opened the map.
+            self.send_response(302);self.send_header('Location','/atlas?'+query);self.send_header('Content-Length','0');self.end_headers()
+            return
         if path.startswith('/live/'):
             return relay.serve(path,self.send)
         if self.static(path):
@@ -861,7 +866,7 @@ def main():
         print('Full directory mode',len(direct_ids),'eligible cameras,',slots,'rotation slot(s)',flush=True)
     threading.Thread(target=saver,name='saver',daemon=True).start()
     signal.signal(signal.SIGTERM,stopped)
-    if opts.open:webbrowser.open(LOCAL+'/' + (f'?camera={opts.camera}' if opts.camera is not None else ''))
+    if opts.open:webbrowser.open(LOCAL+'/atlas' + (f'?camera={opts.camera}' if opts.camera is not None else ''))
     try:server.serve_forever()
     except KeyboardInterrupt:
         if pool:pool.stop.set()
