@@ -120,7 +120,7 @@ camera directory ──> live.py ring scheduler ──> traffic.py segments() �
 | `benchmark.py`, `speed_check.py`, `slot_bench.py` | Accuracy and cost measurements on bundled or local footage |
 | `site/dist/` | The browser dashboard: MapLibre map, camera panel, daily dialog and network simulation |
 
-The full reference for every screen, setting and measurement is in [docs/DETAILS.md](docs/DETAILS.md).
+For a plain walkthrough of the whole system and how to keep it running, read [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md). The full reference for every screen, setting and measurement is in [docs/DETAILS.md](docs/DETAILS.md).
 
 ## Limits
 
