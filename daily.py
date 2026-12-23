@@ -25,8 +25,9 @@ SCORE = {'moving': 0, 'slow': 1, 'heavy': 2, 'stopped': 3}
 LEVELS = ['moving', 'slow', 'heavy', 'stopped']
 CLASSES = ['twoWheelers', 'cars', 'trucks', 'buses']
 
-def road_name(index, cam, links):
-    """The street a camera watches: the matched OpenStreetMap name, else the part of its title after a dash."""
+def road_name(index, cam, links, places=None):
+    """The street a camera watches: its entry in places.json, else the matched OpenStreetMap name, else the part of its title after a dash."""
+    if places and str(index) in places: return places[str(index)]['street']
     link = links.get(str(index))
     if link and link.get('name'): return link['name']
     title = re.sub(r'^\s*CCTV\s+', '', cam.get('cctv_name', ''), flags=re.I).strip()
@@ -98,7 +99,7 @@ _WITH_DATES = _DATES + """,
 """ + _AGGREGATES.format(selected='(SELECT day FROM chosen)')
 
 
-def report(con, day, cams, links, *, today=None):
+def report(con, day, cams, links, places=None, *, today=None):
     """Read one snapshot. Supply today on first load to also populate the picker."""
     query = _WITH_DATES if today is not None else _SUMMARY
     available = []
@@ -115,13 +116,13 @@ def report(con, day, cams, links, *, today=None):
                 tally[key] = counts
             elif value in SCORE:
                 readings[camera][value] = amount
-    out = _estimate(seconds, tally, readings, cams, links)
+    out = _estimate(seconds, tally, readings, cams, links, places)
     if today is not None:
         out['days'] = sorted(available, reverse=True)
     return dict(day=day, **out)
 
 
-def estimate(counts, roads, cams, links):
+def estimate(counts, roads, cams, links, places=None):
     """Build the day's report from count rows (stamp, camera, seconds, 8 class counts) and road rows (stamp, camera, level)."""
     seconds = defaultdict(float)
     tally = defaultdict(lambda: [0] * 4)
@@ -133,10 +134,10 @@ def estimate(counts, roads, cams, links):
     readings = defaultdict(Counter)
     for _, camera, level in roads:
         if level in SCORE and known(cams, camera): readings[camera][level] += 1
-    return _estimate(seconds, tally, readings, cams, links)
+    return _estimate(seconds, tally, readings, cams, links, places)
 
 
-def _estimate(seconds, tally, readings, cams, links):
+def _estimate(seconds, tally, readings, cams, links, places):
     rate = {key: [v / seconds[key] for v in tally[key]] for key in seconds if seconds[key] >= MIN_SECONDS}
     screened = sorted({hour for _, hour in rate})
     hours = defaultdict(dict)
@@ -156,7 +157,7 @@ def _estimate(seconds, tally, readings, cams, links):
 
     grouped = defaultdict(lambda: dict(cameras=[], volumes=[], levels=Counter()))
     for camera in set(per_camera) | set(readings):
-        road = grouped[road_name(camera, cams[camera], links)]
+        road = grouped[road_name(camera, cams[camera], links, places)]
         road['cameras'].append(camera)
         if camera in per_camera: road['volumes'].append(per_camera[camera])
         road['levels'].update(readings.get(camera, {}))
