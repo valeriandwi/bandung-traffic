@@ -1,6 +1,6 @@
 """Collect one bounded public HLS segment per compatible camera for local calibration."""
 from concurrent.futures import ThreadPoolExecutor
-import os,sys,time,json,random,threading
+import sys,time,json,random,threading
 from pathlib import Path
 import traffic as t
 lock=threading.Lock()
