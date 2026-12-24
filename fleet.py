@@ -1,7 +1,7 @@
 """Optional distributed deployment. A worker runs a small, explicit camera group.
 Exchange only aggregate statistics through a private mounted directory.
 """
-import argparse, hashlib, json, math, os, sys, threading, time
+import argparse, hashlib, json, math, os, threading, time
 from pathlib import Path
 
 def save(path,obj):

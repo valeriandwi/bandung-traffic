@@ -6,7 +6,7 @@ reports CPU cores and memory per slot. Compare `--hw-decode` against the default
     python3 slot_bench.py
     python3 slot_bench.py --hw-decode --slots 8
 """
-import argparse, os, sys, tempfile, threading, time, types
+import argparse, tempfile, threading, types
 from pathlib import Path
 import cv2
 import psutil

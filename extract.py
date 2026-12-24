@@ -1,5 +1,5 @@
 """Extract local, short training windows. Run before train.py."""
-import json,sys,time
+import sys
 from pathlib import Path
 import cv2,numpy as np
 import traffic as t

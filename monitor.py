@@ -1,6 +1,6 @@
 """Unattended monitoring. One worker process per fixed, disjoint group of cameras."""
-import argparse, csv, datetime as dt, fcntl, hashlib, io, json, math, os, random, signal, sqlite3
-import sys, threading, time
+import argparse, csv, datetime as dt, fcntl, hashlib, io, json, math, os, random, signal
+import threading, time
 from pathlib import Path
 from urllib.parse import urlsplit
 import traffic as t

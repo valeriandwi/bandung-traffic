@@ -1,7 +1,6 @@
 """Public viewing links listed by Isola Bandung. Resolve short-lived HLS URLs in memory."""
 import re,time
 from urllib.parse import urljoin,urlsplit
-import requests
 
 KBB='atcs-dishubkbb.urbanaccess.net'
 KAB='cctv.bandungkab.go.id'

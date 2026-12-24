@@ -26,7 +26,6 @@ LOCAL = f'http://127.0.0.1:{PORT}'
 ORIGINS = {LOCAL, f'http://localhost:{PORT}', *os.environ.get('ATLAS_ORIGINS', '').split()}
 WIB = dt.timezone(dt.timedelta(hours=7))
 DEFAULT = [.24,.20,.72,.87]
-LABEL = ['2W','Car','Truck','Bus']
 COCO = {1:0, 3:0, 2:1, 7:2, 5:3}
 cv2.setNumThreads(3)
 LOCK = threading.RLock()

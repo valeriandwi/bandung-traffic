@@ -1,4 +1,4 @@
-import unittest,json
+import unittest
 import numpy as np
 import calibrate as c
 import traffic as t
