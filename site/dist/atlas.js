@@ -96,6 +96,7 @@ function fallback(){
  $('#map').classList.toggle('neutralBase',roadMode);
  flat=L.map('map',{zoomControl:false,preferCanvas:true}).setView(at(mapped(id)?id:0).reverse(),16);
  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{className:'fallback',maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(flat);
+ $('#landmarkOpen').disabled=false;
  flat.on('move zoom resize',scheduleTags);
  markers=L.markerClusterGroup({maxClusterRadius:30,iconCreateFunction:c=>L.divIcon({className:'cluster',html:c.getChildCount(),iconSize:[34,34]})}).addTo(flat);
  $('#tilt').hidden=true;$('#notice').hidden=false;$('#notice').textContent='2D mode · 3D map unavailable in this browser';refreshMap()
@@ -113,6 +114,8 @@ function initMap(){
  map.once('load',()=>{
  ready=true;$('#notice').hidden=true;map.on('move',scheduleTags);scheduleTags();
  setupRoads();
+ map.addLayer(Landmarks.layer());
+ $('#landmarkOpen').disabled=false;
  // Use the existing city tiles, even where no camera has measured traffic.
  map.addLayer({id:'street-names',type:'symbol',source:'city','source-layer':'transportation_name',minzoom:12,
   filter:['all',['has','name'],['match',['get','class'],['motorway','trunk','primary','secondary','tertiary','minor','service'],true,false]],
@@ -175,6 +178,62 @@ function textWidth(value,font){
  ruler.font=font+' Manrope, system-ui, sans-serif';
  return ruler.measureText(value).width
 }
+// Landmark navigation never changes the active CCTV feed or its rotation slot.
+const sites=Landmarks.places;
+function visitSite(place){
+ $('#landmarkMenu').hidePopover?.();
+ dropdown(false);$('#query').value='';
+ if(flat){flat.setView([...place.at].reverse(),17);return}
+ if(!ready){map?.once('load',()=>visitSite(place));return}
+ view3=true;$('#tilt').classList.add('on');
+ const narrow=mobile(),height=$('#map').clientHeight;
+ // Keep the roof below the controls and the name above the attribution.
+ const [half,rise,base]=place.frame;
+ const width=$('#map').clientWidth+2*pad()[0];
+ const room=height-(narrow?311:236);
+ const scale=Math.min(1,Math.max(.32,room/(rise+base)),width/Math.max(550,half*2.6));
+ const zoom=place.zoom+Math.log2(scale);
+ const x=pad()[0]+(narrow?0:Math.min(70,width*.08))-(place.key==='mosque'||place.key==='merdeka'?45*scale:0);
+ const y=(narrow?68:18)+(rise-base)*scale*.5;
+ map.flyTo({center:place.at,zoom,pitch:55,bearing:place.bearing,offset:[x,y],
+            duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:1250})
+}
+function landmarkResult(p){
+ const button=document.createElement('button'),area=document.createElement('span');
+ button.type='button';button.textContent=p.name;
+ area.textContent=p.area;button.append(area);
+ button.onclick=()=>visitSite(p);
+ return button
+}
+const placeLabels=sites.map(p=>{
+ $('#landmarkMenu').append(landmarkResult(p));
+ const b=document.createElement('button');b.type='button';b.textContent=p.name;
+ b.title='Explore '+p.name;b.hidden=true;b.onclick=()=>visitSite(p);
+ $('#landmarkTags').append(b);return b
+});
+function placeSiteLabels(panels,box){
+ const zoom=(flat||map).getZoom(),layer=$('#landmarkTags');
+ layer.style.width=box.width+'px';layer.style.height=box.height+'px';
+ for(const [i,p] of sites.entries()){
+  const b=placeLabels[i];
+  const pt=flat?flat.latLngToContainerPoint([...p.at].reverse()):map.project(p.at);
+  const w=Math.ceil(textWidth(p.name,'750 13px'))+36;
+  const [half,rise,base]=p.frame,scale=2**(zoom-p.zoom);
+  const x=Math.round(pt.x-w/2),y=Math.round(pt.y+14+Math.min(165,base*scale));
+  const r={l:x,t:y,r:x+w,b:y+30};
+  b.hidden=zoom<12.5||x<3||r.r>box.width-3||y<3||r.b>box.height-3||
+   panels.some(a=>a.l<r.r+6&&a.r>r.l-6&&a.t<r.b+6&&a.b>r.t-6);
+  if(!b.hidden){
+   b.style.width=w+'px';b.style.transform='translate('+x+'px,'+y+'px)';
+   panels.push(r)
+  }
+  // Leave the main silhouette clear at close range. Hover cards still have priority.
+  if(!flat&&map.getPitch()>25&&scale>.22&&pt.x>=0&&pt.x<=box.width&&pt.y>=0&&pt.y<=box.height){
+   const span=Math.min(1.15,scale);
+   panels.push({l:pt.x-half*span,r:pt.x+half*span,t:pt.y-rise*span,b:pt.y+base*span,model:true})
+  }
+ }
+}
 function paintTags(){
  const layer=$('#mapTags'),box=$('#map').getBoundingClientRect();
  if(!tagsOn){layer.replaceChildren();return}
@@ -182,6 +241,7 @@ function paintTags(){
  const panels=['header','.nav','#explore','.key','aside','#notice'].map(sel=>$(sel)).filter(el=>el&&!el.hidden).map(el=>{
   const r=el.getBoundingClientRect();return {l:r.left-box.left,r:r.right-box.left,t:r.top-box.top,b:r.bottom-box.top}
  });
+ placeSiteLabels(panels,box);
  const items=[];
  for(let i=0;i<cams.length;i++){
   if(!mapped(i)||!inRegion(i))continue;
@@ -251,7 +311,7 @@ function paintTags(){
  })
 }
 $('#tagToggle').onclick=()=>{
- tagsOn=!tagsOn;
+ tagsOn=!tagsOn;$('#landmarkTags').hidden=!tagsOn;
  $('#tagToggle').setAttribute('aria-pressed',String(tagsOn));
  $('#tagToggle').textContent=tagsOn?'Labels on':'Labels off';
  if(ready&&map.getLayer('street-names'))map.setLayoutProperty('street-names','visibility',tagsOn?'visible':'none');

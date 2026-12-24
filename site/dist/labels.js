@@ -22,7 +22,7 @@ const Labels=(()=>{
    for(const [left,top] of spots(it)){
     const l=Math.round(left),t=Math.round(top),box={l,t,r:l+it.w,b:t+it.h};
     if(l<2||t<2||box.r>width-2||box.b>height-2)continue;
-    if(panels.some(p=>hits(box,p,PAD))||placed.some(p=>hits(box,p,PAD)))continue;
+    if(panels.some(p=>!(p.model&&it.focus===2)&&hits(box,p,PAD))||placed.some(p=>hits(box,p,PAD)))continue;
     placed.push({...it,...box});break
    }
   }

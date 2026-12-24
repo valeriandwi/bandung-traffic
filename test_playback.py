@@ -99,7 +99,7 @@ class LivePlayer(unittest.TestCase):
                 status = json.loads(request('/status'))
                 self.assertEqual(set(status),{'now','states','version','queued'})
                 self.assertEqual(set(status['states']['0']),{'sourceTime','status','counts','seconds'})
-                for name in ('','hls.light.min.js','player.js','labels.js','atlas.js','app.js'):
+                for name in ('','hls.light.min.js','player.js','labels.js','landmarks.js','atlas.js','app.js'):
                     self.assertTrue(request('/'+name))
             finally:
                 server.shutdown()

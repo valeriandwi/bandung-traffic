@@ -142,3 +142,22 @@ header .circle{width:30px;height:30px}header .circle.wide{width:auto;padding:0 1
 #readings small{display:block;margin-top:3px;color:var(--m);font-weight:400}
 #readings b{color:var(--tone);font-size:.85rem;white-space:nowrap}
 #networkStats button:disabled{cursor:default;text-decoration:none}
+
+/* City landmarks use gold so the labels are distinct from congestion readings. */
+#landmarkOpen{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+#landmarkOpen svg,#landmarkMenu strong,#list .placeResult{color:var(--y)}
+#landmarkOpen:disabled{opacity:.55}
+#landmarkMenu{position:fixed;inset:62px 72px auto auto;margin:0;width:min(316px,calc(100vw - 24px));max-height:calc(100dvh - 80px);overflow:auto;padding:8px;background:#141619;color:white;border:1px solid #ffffff29;border-radius:16px;box-shadow:0 16px 44px #0009}
+#landmarkMenu strong{display:block;margin:9px 12px;font-size:.82rem}
+#landmarkMenu button{display:block;width:100%;text-align:left;font-weight:750;padding:10px 12px;background:transparent;border:0;border-radius:10px}
+#landmarkMenu button:hover,#landmarkMenu button:focus-visible{background:#ffffff12}
+#landmarkMenu span{display:block;color:var(--m);font-size:.78rem;font-weight:500}
+#landmarkTags{position:absolute;top:0;left:0;pointer-events:none;overflow:hidden;z-index:2}
+#landmarkTags button{position:absolute;top:0;left:0;height:30px;display:flex;justify-content:center;align-items:center;gap:7px;pointer-events:auto;color:#ffe270;border:1px solid #fbd77380;background:#191711f5;border-radius:18px;padding:0 8px;white-space:nowrap;box-shadow:0 3px 12px #0008;font:750 13px Manrope,system-ui,sans-serif}
+#landmarkTags button::before{content:'';width:7px;height:7px;transform:rotate(45deg);background:currentColor}
+#landmarkTags button:is(:hover,:focus-visible){color:#101113;background:#ffe270}
+@media(max-width:840px){
+ #landmarkOpen span{display:none}
+ #landmarkOpen.circle{width:34px;padding:0}
+ #landmarkMenu{inset:56px 12px auto auto}
+}
