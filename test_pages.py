@@ -69,6 +69,8 @@ class Routes(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn('maplibre-gl.js', body)
         self.assertIn('<script src="i18n.js">', body)
+        self.assertIn('id="landmarkMenu"', body)
+        self.assertLess(body.index('<script src="landmarks.js">'), body.index('<script src="atlas.js">'))
 
     def test_camera_link_opens_the_map(self):
         # Until the commute page exists, / and the old camera link still show the map.

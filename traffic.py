@@ -722,7 +722,7 @@ def segments(i,mode,model,external=None,sink=None):
 # The viewer can read current measurements but cannot alter the scheduler.
 relay=playback.Relay(CAM,fetch)
 PUBLIC_FILES=frozenset("""
-    atlas.html styles.css i18n.js app.js atlas.js labels.js daily.js vehicles.js player.js
+    atlas.html styles.css i18n.js app.js atlas.js labels.js landmarks.js daily.js vehicles.js player.js
     cameras.json road-links.json places.json manrope.woff2 manrope-license.txt
     maplibre-gl.css maplibre-gl.js maplibre-license.txt leaflet.css leaflet.js
     leaflet-license.txt leaflet.markercluster.js MarkerCluster.css cluster-license.txt

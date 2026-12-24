@@ -5,10 +5,11 @@
  <link rel="stylesheet" href="maplibre-gl.css"><link rel="stylesheet" href="leaflet.css"><link rel="stylesheet" href="MarkerCluster.css"><link rel="stylesheet" href="styles.css">
 </head><body>
 <header><div class="brand"><svg width="35" height="35" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="4"><path d="M2 29 15 6h6L8 29zm13 0L25 12l9 17H22l4-7"/></svg>Bandung<span data-i="atlas.name">Atlas Lalu Lintas</span></div>
-<div class="group"><time id="clock"></time><div class="lang" role="group" data-i-aria="lang.aria"><button data-lang="id">ID</button><button data-lang="en">EN</button></div><button id="dailyOpen" class="circle wide" data-i="daily">Harian</button><button id="help" data-i-aria="help.aria" class="circle">?</button></div></header>
-<main><div id="map" data-i-aria="map.aria"></div><div id="mapTags" role="group" data-i-aria="tags.aria"></div><div id="notice" role="status" hidden></div>
+<div class="group"><time id="clock"></time><div class="lang" role="group" data-i-aria="lang.aria"><button data-lang="id">ID</button><button data-lang="en">EN</button></div><button id="landmarkOpen" class="circle wide" disabled popovertarget="landmarkMenu" data-i-aria="landmarks.open" data-i-title="landmarks.open"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true"><path d="M2 9h20L12 3zM5 12v6m5-6v6m4-6v6m5-6v6M2 21h20"/></svg><span data-i="landmarks">Ikon kota</span></button><button id="dailyOpen" class="circle wide" data-i="daily">Harian</button><button id="help" data-i-aria="help.aria" class="circle">?</button></div></header>
+<nav id="landmarkMenu" popover data-i-aria="landmarks.title"><strong data-i="landmarks.title"></strong></nav>
+<main><div id="landmarkTags" role="group" data-i-aria="landmarks.title"></div><div id="map" data-i-aria="map.aria"></div><div id="mapTags" role="group" data-i-aria="tags.aria"></div><div id="notice" role="status" hidden></div>
 <div id="explore">
-<div class="search"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="query" type="search" data-i-ph="search" data-i-aria="search"><button id="listToggle" data-i-title="browse">523</button></div>
+<div class="search"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="query" type="search" data-i-ph="search.short" data-i-aria="search"><button id="listToggle" data-i-title="browse">523</button></div>
 <div class="regions"><label for="region" data-i="source">Sumber</label><select id="region" data-i-aria="source.aria">
 <option value="">Bandung Raya · 464</option><option value="Kota Bandung">Pelindung · 377</option><option value="Kabupaten Bandung">Kab. Bandung · 12</option><option value="Bandung Barat">Bandung Barat · 58</option><option value="Kota Cimahi">Cimahi · 17</option>
 </select></div>
@@ -64,6 +65,7 @@
 <p data-i-html="help.sources"></p>
 <h3 data-i="help.activity.h"></h3><p data-i="help.activity"></p>
 <h3 data-i="help.live.h"></h3><p data-i="help.live"></p>
+<h3 data-i="landmarks.title"></h3><p data-i="help.landmarks"></p>
 <h3 data-i="help.veh.h"></h3><p data-i="help.veh"></p>
 <h3 data-i="help.cond.h"></h3><p data-i="help.cond1"></p><p data-i="help.cond2"></p><p data-i="help.cond3"></p><p data-i="help.cond4"></p>
 <button class="dataOpen" data-i="data.title">Tentang data</button>
@@ -90,5 +92,5 @@
 <h3 data-i="data.credit.h"></h3><p data-i="data.credit"></p>
 <ul class="links"><li><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors (ODbL 1.0)</a></li><li><a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a></li><li><a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a></li></ul>
 </dialog>
-<script src="i18n.js"></script><script src="maplibre-gl.js"></script><script src="leaflet.js"></script><script src="leaflet.markercluster.js"></script><script src="labels.js"></script><script src="atlas.js"></script><script src="vehicles.js"></script><script src="hls.light.min.js"></script><script src="player.js"></script><script src="app.js"></script><script src="daily.js"></script>
+<script src="i18n.js"></script><script src="maplibre-gl.js"></script><script src="leaflet.js"></script><script src="leaflet.markercluster.js"></script><script src="labels.js"></script><script src="landmarks.js"></script><script src="atlas.js"></script><script src="vehicles.js"></script><script src="hls.light.min.js"></script><script src="player.js"></script><script src="app.js"></script><script src="daily.js"></script>
 </body></html>

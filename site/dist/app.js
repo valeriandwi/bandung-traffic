@@ -149,6 +149,13 @@ function list(){
  });
  text('#found',ids.length===1?tr('found.1',{n:1}):tr('found.n',{n:ids.length}));
  const box=$('#list');box.replaceChildren();
+ const places=q&&filter==='all'?sites.filter(p=>(p.name+' '+p.area).toLowerCase().includes(q)):[];
+ if(places.length){
+  $('#found').textContent+=' · '+tr(places.length===1?'landmarks.1':'landmarks.n',{n:places.length});
+  for(const p of places){
+   const b=landmarkResult(p);b.className='placeResult';box.append(b)
+  }
+ }
  for(const i of ids){
   const b=document.createElement('button'),s=document.createElement('span');
   b.textContent=(saved.has(i)?'★ ':'')+title(i);
@@ -157,7 +164,7 @@ function list(){
   s.textContent=[roadLinks[i]?.name||cams[i].region,label,road?.held?ago(road.age):!road&&v.held?v.age:'',mapped(i)?'':tr('no.coords')].filter(Boolean).join(' · ');
   b.append(s);b.onclick=()=>choose(i);box.append(b)
  }
- if(!ids.length)box.textContent=tr('list.none');
+ if(!ids.length&&!places.length)box.textContent=tr('list.none');
 }
 function dropdown(on){hide('.dropdown',!on);if(on)list()}
 $('#region').onchange=()=>{
