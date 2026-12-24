@@ -16,7 +16,7 @@ Roads are ranked by congestion readings, scored moving 0, slow 1, heavy 2 and st
 vehicles per day. Roads with fewer than MIN_READINGS that day follow without a rank, because one or two
 readings say little about a day, then roads without any, ordered by vehicles per day.
 """
-import re, statistics
+import csv, io, re, statistics
 from collections import Counter, defaultdict
 
 MIN_SECONDS = 12
@@ -25,8 +25,9 @@ SCORE = {'moving': 0, 'slow': 1, 'heavy': 2, 'stopped': 3}
 LEVELS = ['moving', 'slow', 'heavy', 'stopped']
 CLASSES = ['twoWheelers', 'cars', 'trucks', 'buses']
 
-def road_name(index, cam, links):
-    """The street a camera watches: the matched OpenStreetMap name, else the part of its title after a dash."""
+def road_name(index, cam, links, places=None):
+    """The street a camera watches: its entry in places.json, else the matched OpenStreetMap name, else the part of its title after a dash."""
+    if places and str(index) in places: return places[str(index)]['street']
     link = links.get(str(index))
     if link and link.get('name'): return link['name']
     title = re.sub(r'^\s*CCTV\s+', '', cam.get('cctv_name', ''), flags=re.I).strip()
@@ -98,7 +99,7 @@ _WITH_DATES = _DATES + """,
 """ + _AGGREGATES.format(selected='(SELECT day FROM chosen)')
 
 
-def report(con, day, cams, links, *, today=None):
+def report(con, day, cams, links, places=None, *, today=None):
     """Read one snapshot. Supply today on first load to also populate the picker."""
     query = _WITH_DATES if today is not None else _SUMMARY
     available = []
@@ -115,13 +116,13 @@ def report(con, day, cams, links, *, today=None):
                 tally[key] = counts
             elif value in SCORE:
                 readings[camera][value] = amount
-    out = _estimate(seconds, tally, readings, cams, links)
+    out = _estimate(seconds, tally, readings, cams, links, places)
     if today is not None:
         out['days'] = sorted(available, reverse=True)
     return dict(day=day, **out)
 
 
-def estimate(counts, roads, cams, links):
+def estimate(counts, roads, cams, links, places=None):
     """Build the day's report from count rows (stamp, camera, seconds, 8 class counts) and road rows (stamp, camera, level)."""
     seconds = defaultdict(float)
     tally = defaultdict(lambda: [0] * 4)
@@ -133,10 +134,10 @@ def estimate(counts, roads, cams, links):
     readings = defaultdict(Counter)
     for _, camera, level in roads:
         if level in SCORE and known(cams, camera): readings[camera][level] += 1
-    return _estimate(seconds, tally, readings, cams, links)
+    return _estimate(seconds, tally, readings, cams, links, places)
 
 
-def _estimate(seconds, tally, readings, cams, links):
+def _estimate(seconds, tally, readings, cams, links, places):
     rate = {key: [v / seconds[key] for v in tally[key]] for key in seconds if seconds[key] >= MIN_SECONDS}
     screened = sorted({hour for _, hour in rate})
     hours = defaultdict(dict)
@@ -156,7 +157,7 @@ def _estimate(seconds, tally, readings, cams, links):
 
     grouped = defaultdict(lambda: dict(cameras=[], volumes=[], levels=Counter()))
     for camera in set(per_camera) | set(readings):
-        road = grouped[road_name(camera, cams[camera], links)]
+        road = grouped[road_name(camera, cams[camera], links, places)]
         road['cameras'].append(camera)
         if camera in per_camera: road['volumes'].append(per_camera[camera])
         road['levels'].update(readings.get(camera, {}))
@@ -187,3 +188,55 @@ def _estimate(seconds, tally, readings, cams, links):
         congestionReadings=sum(sum(v.values()) for v in readings.values()),
         roads=ranking,
     )
+
+
+COLUMNS = ['date', 'hour_wib', 'camera', 'camera_label', 'street', 'landmark', 'latitude', 'longitude', 'minutes_sampled',
+           'counted_vehicles', 'counted_two_wheelers', 'counted_cars', 'counted_trucks', 'counted_buses',
+           'estimated_vehicles_per_hour', 'most_common_status', 'status_readings']
+
+_HOURLY = """
+    SELECT substr(processed_wib,12,2), camera, NULL, sum(seconds),
+           sum(coalesce(a2w,0)+coalesce(b2w,0)), sum(coalesce(acar,0)+coalesce(bcar,0)),
+           sum(coalesce(atruck,0)+coalesce(btruck,0)), sum(coalesce(abus,0)+coalesce(bbus,0))
+    FROM counts WHERE substr(processed_wib,1,10) = :day AND seconds > 0 GROUP BY 1, 2
+    UNION ALL
+    SELECT substr(processed_wib,12,2), camera, level, count(*), 0, 0, 0, 0
+    FROM roads WHERE substr(processed_wib,1,10) = :day GROUP BY 1, 2, 3
+"""
+
+
+def _text(value):
+    """A cell a spreadsheet would read as a formula gets a leading apostrophe."""
+    value = str(value or '')
+    return "'" + value if value[:1] in ('=', '+', '-', '@', '\t', '\r') else value
+
+
+def export(con, day, cams, links, places=None):
+    """One day as CSV bytes (UTF-8 with a byte order mark for Excel), or None if nothing is saved for it.
+
+    One row per camera and hour with a counted sample or a congestion reading. Skipped cameras are left out. The estimate
+    is the hour's own rate, as in the report, and stays empty when the hour has under MIN_SECONDS of video. With equal
+    readings, the more congested status is shown.
+    """
+    seconds, tally, readings = {}, {}, defaultdict(Counter)
+    for hour, camera, level, amount, *counts in con.execute(_HOURLY, {'day': day}).fetchall():
+        if not known(cams, camera): continue
+        key = camera, int(hour)
+        if level is None:
+            seconds[key], tally[key] = amount, counts
+        elif level in SCORE:
+            readings[key][level] = amount
+    keys = sorted(set(seconds) | set(readings), key=lambda k: (k[1], k[0]))
+    if not keys: return None
+    out = io.StringIO(newline='')
+    writer = csv.writer(out)
+    writer.writerow(COLUMNS)
+    for key in keys:
+        camera, hour = key
+        cam, place = cams[camera], (places or {}).get(str(camera), {})
+        secs, by_class, levels = seconds.get(key, 0), tally.get(key, [0] * 4), readings.get(key, Counter())
+        writer.writerow([day, hour, camera, _text(cam.get('cctv_name')), _text(road_name(camera, cam, links, places)),
+            _text(place.get('landmark')), cam.get('lat', ''), cam.get('lng', ''), round(secs / 60, 2), sum(by_class), *by_class,
+            round(sum(by_class) / secs * 3600, 1) if secs >= MIN_SECONDS else '',
+            max(levels, key=lambda l: (levels[l], SCORE[l])) if levels else '', sum(levels.values())])
+    return b'\xef\xbb\xbf' + out.getvalue().encode()

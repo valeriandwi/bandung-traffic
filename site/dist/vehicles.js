@@ -270,24 +270,26 @@ const Vehicles=(()=>{
 
  // Browser part. The network is built from the road tiles the map has loaded, kept between visits,
  // and rebuilt as more of the city loads. The Leaflet fallback has no network.
- const NAME={car:'Car',moto:'Motorcycle',bus:'Truck or bus'};
+ const NAME={car:tr('v.car'),moto:tr('v.moto'),bus:tr('v.bus')};
  const ROADS=['motorway','trunk','primary','secondary','tertiary'];
  const CACHE='atlas-network-v1';
  const mx=lng=>(lng+180)/360,my=lat=>.5-Math.log(Math.tan(Math.PI/4+lat*Math.PI/360))/(2*Math.PI);
  const budget=()=>matchMedia('(max-width:760px)').matches?1800:5000;
  const saved=localStorage.getItem('atlas-vehicles');
  let on=saved?saved==='on':!matchMedia('(prefers-reduced-motion: reduce)').matches;
- let links=[],est=[],city=null,store=new Map(),built=0,building=0,drawn=[],label=0,pending=0,hover=false;
- const seen=l=>l.as.some(inRegion)||l.bs.some(inRegion);
+ let links=[],est=[],stay=[],city=null,store=new Map(),built=0,building=0,drawn=[],label=0,pending=0,hover=false;
+ // `stay` holds the congestion filter's answer per camera, since every frame asks for it.
+ const shows=i=>inRegion(i)&&stay[i];
+ const seen=l=>l.as.some(shows)||l.bs.some(shows);
  const list=()=>typeof cams!=='undefined'?cams:[];
  const byKey=()=>{const m=new Map();list().forEach((c,i)=>m.set(c.id||c.cctv_name,i));return m};
  function button(){
   const b=document.querySelector('#vehicleToggle');
-  b.setAttribute('aria-pressed',String(on));b.textContent=on?'Vehicles on':'Vehicles off';
+  b.setAttribute('aria-pressed',String(on));b.textContent=on?tr('vehicles.on'):tr('vehicles.off');
  }
  // Each camera's reading, rebuilt whenever the dashboard refreshes.
  function refresh(){
-  const all=list();est=new Array(all.length).fill(null);
+  const all=list();est=new Array(all.length).fill(null);stay=all.map((_,i)=>stays(i));
   const live=[];
   for(let i=0;i<all.length;i++){
    if(!mapped(i)||offline(i)||all[i].external)continue;
@@ -321,7 +323,7 @@ const Vehicles=(()=>{
    if(!seen(l))continue;
    const [ha,hb]=l.halves;
    for(const [e,coords] of [[l.ea,ha],[l.eb,hb]]){
-    if(!e)continue;
+    if(!e||!stay[e.i])continue;
     const i=e.i,c=est[i];
     out.push({type:'Feature',geometry:{type:'LineString',coordinates:coords},
      properties:{i,color:offline(i)||!c?'#5d636a':color(i),held:!!c?.held,none:!c}})
@@ -455,7 +457,9 @@ const Vehicles=(()=>{
     const spacing=distance/p.n+Math.max(0,unit/metre*1.6-GAP);
     const n=Math.max(1,Math.round(distance/spacing));
     for(const v of positions(l.seed,l.s,n===p.n?p:{...p,n},t,share)){
-     const e=v.end?l.eb:l.ea,a=v.bearing*Math.PI/180,fx=Math.sin(a),fy=-Math.cos(a);
+     const e=v.end?l.eb:l.ea;
+     if(!stay[e.i])continue;
+     const a=v.bearing*Math.PI/180,fx=Math.sin(a),fy=-Math.cos(a);
      const x=mx(v.lng)+fy*unit*.35,y=my(v.lat)-fx*unit*.35;
      if(!inView(T,x-cx,y-cy)||!place(x-cx,y-cy,fx,fy,SIZE[v.kind][0]))continue;
      const batch=this.batches[v.kind];
@@ -490,8 +494,8 @@ const Vehicles=(()=>{
   const t=performance.now();
   if(label&&t-label<500)return;
   label=t;
-  const shown=links.filter(seen),linked=new Set(shown.flatMap(l=>[...l.as,...l.bs]).filter(i=>inRegion(i)));
-  document.querySelector('#vehicleCount').textContent=(on?n.toLocaleString('en-US')+' simulated · ':'')+linked.size+' cameras linked · '+shown.length+' links'
+  const shown=links.filter(seen),linked=new Set(shown.flatMap(l=>[...l.as,...l.bs]).filter(shows));
+  document.querySelector('#vehicleCount').textContent=on?tr('vcount',{n:n.toLocaleString(lang==='id'?'id-ID':'en-US'),cams:linked.size,links:shown.length}):tr('vcount.off',{cams:linked.size,links:shown.length})
  }
  function nearest(e){
   const m={x:mx(e.lngLat.lng),y:my(e.lngLat.lat)},reach=12/(512*2**map.getZoom());
@@ -502,8 +506,8 @@ const Vehicles=(()=>{
  function describe([,,kind,l,end]){
   const e=end?l.eb:l.ea,i=e.i,j=(end?l.ea:l.eb).i;
   const per=Math.round(e.flow*60);
-  return ['Simulated '+NAME[kind].toLowerCase(),'between '+title(i)+' and '+title(j),'about '+per+' crossings/min',e.level,
-   e.guess?'city average, no reading':'from '+title(i),e.held?'last reading':''].filter(Boolean).join(' · ')
+  return [tr('sim.line',{kind:NAME[kind]}),tr('sim.between',{a:title(i),b:title(j)}),tr('sim.about',{n:per}),e.level,
+   e.guess?tr('sim.city'):tr('sim.from',{a:title(i)}),e.held?tr('sim.held'):''].filter(Boolean).join(' · ')
  }
  let moved=0;
  function setup(){
@@ -516,7 +520,7 @@ const Vehicles=(()=>{
   map.on('mousemove','network',e=>{
    if(hover)return;
    const p=e.features[0].properties;
-   if(tip)tip.setLngLat(e.lngLat).setText(title(p.i)+"'s stretch · "+(condition(p.i)?.text||trafficAt(p.i).note||'No reading')).addTo(map);
+   if(tip)tip.setLngLat(e.lngLat).setText(tr('stretch',{name:title(p.i)})+' · '+(condition(p.i)?.text||trafficAt(p.i).note||tr('no.reading.tip'))).addTo(map);
    map.getCanvas().style.cursor='pointer'
   });
   map.on('mouseleave','network',()=>{if(!hover){map.getCanvas().style.cursor='';tip?.remove()}});

@@ -1,5 +1,5 @@
 """Refresh the camera survey. Keeps temporary videos only for the duration of the run."""
-import argparse,sys,time,json
+import argparse,json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import collect,extract,calibrate,train,report,traffic

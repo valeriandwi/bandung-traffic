@@ -26,6 +26,9 @@ out.onLabel=crowd.filter((a,k)=>crowd.some((b,j)=>j!==k&&hit(a,b,6))).length;
 const pill=L.place([cam('a',400,100,'slow')],[{l:300,r:500,t:0,b:56}],1000,800)[0];
 const card=L.place([cam('a',400,100,'slow',{w:220,h:52,focus:2,from:{l:pill.l-400,t:pill.t-100,w:150,h:26}})],[{l:300,r:500,t:0,b:56}],1000,800)[0];
 out.grow=[card.l<=pill.l,card.t<=pill.t,card.r>=pill.r,card.b>=pill.b];
+const cams=['moving','slow','heavy','stopped','volume',undefined],show=active=>cams.filter(l=>L.passes(active,l)).length;
+const one=L.toggle([],'moving'),two=L.toggle(one,'heavy');
+out.filter=[[],one,two,L.toggle(two,'moving'),L.toggle(one,'moving')].map(a=>[a,show(a)]);
 console.log(JSON.stringify(out));
 '''
 
@@ -53,6 +56,14 @@ class Labels(unittest.TestCase):
 
     def test_hover_card_stays_under_the_pointer(self):
         self.assertEqual(self.r['grow'], [True]*4)
+
+    def test_congestion_filter(self):
+        self.assertEqual(self.r['filter'], [
+            [[],6],                      # none active shows all, with or without a reading
+            [['moving'],1],
+            [['moving','heavy'],2],
+            [['heavy'],1],
+            [[],6]])                     # switching off the last one shows all
 
 if __name__ == '__main__':
     unittest.main()

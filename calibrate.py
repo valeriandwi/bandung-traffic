@@ -1,5 +1,5 @@
 """Estimate one perpendicular screen-space gate for the dominant stream of traffic."""
-import json,sys,math
+import json,sys
 from pathlib import Path
 import numpy as np
 import cv2

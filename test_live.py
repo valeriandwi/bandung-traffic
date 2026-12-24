@@ -1,6 +1,5 @@
 """Offline checks for the local camera scheduler, freshness, limits and pause."""
 import asyncio,threading,unittest,time
-from types import SimpleNamespace
 import live,traffic as t
 
 class AllFeeds(unittest.TestCase):

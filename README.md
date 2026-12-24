@@ -7,6 +7,7 @@ Bandung Traffic Atlas watches the public traffic CCTV cameras of Bandung Raya, I
 ## What it does
 
 - **Covers the whole directory in turns.** 464 cameras are listed, and the 447 with a direct HLS stream are screened in a fixed ring. Each turn analyses at least 12 seconds of video, so every reachable camera gets a fresh reading once per pass. Every fourth turn goes back to a congested road, so jams are checked more often.
+- **Shows the map at `/atlas`, in Indonesian or English.** The ID/EN switch remembers your choice in the browser, and `?lang=en` or `?lang=id` in a link overrides it once. All page text lives in `site/dist/i18n.js`; street, landmark and camera names are not translated. Congestion reads Lancar, Padat, Macet or Berhenti.
 - **Opens on the camera dashboard.** Measured, Counting now and On queue open filtered camera lists. The crossed-out camera icon stays visible through retries until video returns.
 - **Adapts to dark scenes at night.** Dim cameras get extra shadow detail and active feeds can check vehicles more often. The congestion estimator requires repeated vehicle detections for stopped traffic.
 - **Shows live video on demand.** Select a linked street, camera marker or search result to open a muted player. Each viewer chooses independently. Only the scheduled rotation runs detection. The last reading and live video can represent different moments.
@@ -70,6 +71,8 @@ Serve the dashboard, live feeds and reports from the same origin. A static uploa
 
 The dashboard is read-only. It offers live playback, current readings and the daily report. The service listens on 127.0.0.1. Keep port 8765 private.
 
+**CSV export.** `/export.csv?day=YYYY-MM-DD` downloads one saved day (today is partial), with no sign-in. A missing, malformed, repeated or unsaved day gets a 400 or 404 and a JSON error. One row per camera and hour in which it was sampled; skipped cameras are left out. Columns, always in English: `date`, `hour_wib`, `camera`, `camera_label`, `street`, `landmark`, `latitude`, `longitude`, `minutes_sampled`, `counted_vehicles`, `counted_two_wheelers`, `counted_cars`, `counted_trucks`, `counted_buses`, `estimated_vehicles_per_hour`, `most_common_status`, `status_readings`. The `counted_*` columns are what the camera saw. The estimate is counted ÷ video seconds × 3600 with the report's rule (at least 12 seconds of video in the hour), and is empty otherwise. On a tie the more congested status is shown. Text starting with `=`, `+`, `-` or `@` gets a leading `'`. The file is UTF-8 with a byte order mark. In Excel with a decimal comma (such as Indonesian settings), open it with Data > From Text/CSV, delimiter Comma, then Transform Data and Change Type > Using Locale > Decimal Number, English (United States) for latitude, longitude, minutes_sampled and estimated_vehicles_per_hour, because a double-click can put everything in one column or read 2640.0 as 26400; in Google Sheets use File > Import and, if numbers look wrong, set File > Settings > Locale to United States first. The dashboard offers it in the daily report, and explains the data under "About the data" (`/atlas#data`).
+
 ## Sample clips
 
 The optional clips below are for offline tests and benchmarks only. The dashboard does not serve them. Tests that require a missing clip are skipped.
@@ -118,9 +121,9 @@ camera directory ──> live.py ring scheduler ──> traffic.py segments() �
 | `monitor.py`, `fleet.py`, `cluster.py` | Unattended and multi-machine monitoring |
 | `survey.py`, `collect.py`, `extract.py`, `train.py`, `report.py` | Directory survey and classifier training (these contact the camera providers) |
 | `benchmark.py`, `speed_check.py`, `slot_bench.py` | Accuracy and cost measurements on bundled or local footage |
-| `site/dist/` | The browser dashboard: MapLibre map, camera panel, daily dialog and network simulation |
+| `site/dist/` | The browser pages: the map dashboard (`atlas.html`: MapLibre map, camera panel, daily dialog and network simulation) and the shared ID/EN dictionary `i18n.js` |
 
-The full reference for every screen, setting and measurement is in [docs/DETAILS.md](docs/DETAILS.md).
+For a plain walkthrough of the whole system and how to keep it running, read [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md). The full reference for every screen, setting and measurement is in [docs/DETAILS.md](docs/DETAILS.md).
 
 ## Limits
 

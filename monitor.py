@@ -1,6 +1,6 @@
 """Unattended monitoring. One worker process per fixed, disjoint group of cameras."""
-import argparse, csv, datetime as dt, fcntl, hashlib, io, json, math, os, random, signal, sqlite3
-import sys, threading, time
+import argparse, csv, datetime as dt, fcntl, hashlib, io, json, math, os, random, signal
+import threading, time
 from pathlib import Path
 from urllib.parse import urlsplit
 import traffic as t
@@ -241,9 +241,9 @@ class Handler(t.Handler):
                 ok=v['expected']==v['workers']
                 return self.send(code=200 if ok else 503)
             return self.send(t.public_status(v['states'],time.time()))
-        if path in ('/','/index.html'):
+        if t.PAGES.get(path)=='atlas.html':
             # The hub has no saved history, so it cannot answer /daily.
-            html=(t.WEB/'index.html').read_text().replace('id="dailyOpen"','id="dailyOpen" hidden')
+            html=(t.WEB/'atlas.html').read_text().replace('id="dailyOpen"','id="dailyOpen" hidden')
             return self.send(html.encode(),'text/html; charset=utf-8')
         return self.serve_public(path)
 
