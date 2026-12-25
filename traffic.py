@@ -745,6 +745,8 @@ def public_status(rows, now, *, rotation=False):
 
 
 class Handler(BaseHTTPRequestHandler):
+    # Without this, a client that stalls keeps its thread for ever, and enough of them leave none to answer anyone.
+    timeout=10
     def log_message(self,*a):pass
     def allowed(self):
         return self.headers.get('Host') in ('127.0.0.1:8765','localhost:8765') and self.headers.get('Origin',LOCAL) in ORIGINS
@@ -768,7 +770,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length',str(len(obj)))
         self.end_headers()
         try:self.wfile.write(obj)
-        except (BrokenPipeError,ConnectionResetError):pass
+        except OSError:pass
     def do_OPTIONS(self):
         self.send(code=204 if self.allowed() else 403)
     def do_POST(self):
