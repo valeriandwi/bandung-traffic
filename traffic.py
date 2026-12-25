@@ -744,6 +744,9 @@ def public_status(rows, now, *, rotation=False):
     })
 
 
+# The limit for sending a whole reply. It covers the whole send, so a slow reader gets longer than a quiet client does.
+SEND_TIMEOUT=60
+
 class Handler(BaseHTTPRequestHandler):
     # Without this, a client that stalls keeps its thread for ever, and enough of them leave none to answer anyone.
     timeout=10
@@ -769,7 +772,9 @@ class Handler(BaseHTTPRequestHandler):
         for name,value in extra:self.send_header(name,value)
         self.send_header('Content-Length',str(len(obj)))
         self.end_headers()
-        try:self.wfile.write(obj)
+        try:
+            self.connection.settimeout(SEND_TIMEOUT)
+            self.wfile.write(obj)
         except OSError:pass
     def do_OPTIONS(self):
         self.send(code=204 if self.allowed() else 403)
