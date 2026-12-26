@@ -27,6 +27,10 @@
 </section>
 <aside data-i-aria="panel.aria">
 <button id="closePanel" class="panelClose" data-i-title="panel.close" data-i-aria="panel.close">×</button>
+<section id="landmarkCard" aria-labelledby="siteName">
+ <h2 id="siteName" tabindex="-1"></h2><div id="siteArea"></div>
+ <p id="siteHint"></p><div id="nearby"></div>
+</section>
 <section id="network" data-i-aria="activity">
  <div class="networkTop"><strong id="scope">Camera activity</strong></div>
  <div id="networkStats"><div><button data-directory="measured" data-i-title="stat.measured.title"><b id="recent">—</b><span data-i="stat.measured">Terukur</span></button></div><div><button data-directory="counting" data-i-title="stat.counting.title"><b id="counting">—</b><span data-i="stat.counting">Sedang dihitung</span></button></div><div><button data-directory="queued" data-i-title="stat.queued.title"><b id="pending">—</b><span data-i="stat.queued">Antre</span></button></div></div>
@@ -38,7 +42,7 @@
  <p id="overviewHint" data-i="overview.hint">Pilih jalan di peta atau cari kamera untuk menonton video langsung.</p>
 </section>
 <div id="cameraDetail" hidden>
-<button id="backToReadings" data-i="latest.back">‹ Bacaan terbaru</button>
+<button id="backToReadings" data-i="latest.back">‹ Bacaan terbaru</button><button id="backToLandmark" hidden></button>
 <div class="row"><label id="agency"></label><button id="save" aria-pressed="false" data-i-title="save" data-i-aria="save">☆</button></div>
 <h1 id="name"></h1>
 <div class="row meta"><span id="coords"></span><button id="center" data-i="locate">Lihat di peta</button></div>

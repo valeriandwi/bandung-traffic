@@ -92,12 +92,12 @@ function city(){
  if(flat)flat.fitBounds(coords.map(x=>x.reverse()),{padding:[25,25],maxZoom:16});
  else{
  const b=coords.reduce((b,p)=>b.extend(p),new maplibregl.LngLatBounds());
- view3=false;$('#tilt').classList.remove('on');
+ view3=false;$('#tilt').classList.remove('on');closeSite();
  map.fitBounds(b,{maxZoom:16,padding:{top:mobile()?195:115,bottom:mobile()?118:88,left:40,right:mobile()||!panelOpen()?35:425},duration:950,bearing:0,pitch:0});
  }}
 function fallback(){
  if(flat)return;
- ready=false;
+ ready=false;closeSite();
  if(map)map.remove();
  $('#map').innerHTML='';
  $('#map').classList.toggle('neutralBase',roadMode);
@@ -112,7 +112,7 @@ function initMap(){
  $('#offlineGlyph').src=OFFLINE_ICON;
  $('#city').onclick=city;$('#locate').onclick=$('#center').onclick=()=>center();
  $('#plus').onclick=()=> (flat||map).zoomIn();$('#minus').onclick=()=> (flat||map).zoomOut();
- $('#tilt').onclick=()=>{view3=!view3;$('#tilt').classList.toggle('on',view3);map.easeTo({pitch:view3?57:0,bearing:view3?-27:0})};
+ $('#tilt').onclick=()=>{view3=!view3;if(!view3)closeSite();$('#tilt').classList.toggle('on',view3);map.easeTo({pitch:view3?57:0,bearing:view3?-27:0})};
  try{
  map=new maplibregl.Map({container:'map',locale:{'Map.Title':tr('map.aria'),'AttributionControl.ToggleAttribution':tr('attr.toggle')},style:mapStyle,center:at(mapped(id)?id:0),zoom:15.4,pitch:57,bearing:-27,maxPitch:72,minZoom:8,maxZoom:19,attributionControl:false});
  map.addControl(new maplibregl.AttributionControl({compact:true}));
@@ -148,6 +148,7 @@ function initMap(){
   const road=map.queryRenderedFeatures([[e.point.x-4,e.point.y-4],[e.point.x+4,e.point.y+4]],{layers:['road-traffic','road-volume','camera-hit']}).find(f=>onMap(f.properties.i));
   const car=road?null:Vehicles.pick(e);
   if(road)choose(road.properties.i);else if(car!==null)choose(car);
+  else{const p=siteAt(e.point);if(p)visitSite(p);else closeSite(true)}
   return
  }
  if(f.length>1&&map.getZoom()<16.7){map.easeTo({center:e.lngLat,zoom:Math.min(18,map.getZoom()+2),offset:pad()});return}
@@ -205,7 +206,57 @@ function visitSite(place){
  const x=pad()[0]+(narrow?0:Math.min(70,width*.08))-(place.key==='mosque'||place.key==='merdeka'?45*scale:0);
  const y=(narrow?68:18)+(rise-base)*scale*.5;
  map.flyTo({center:place.at,zoom,pitch:55,bearing:place.bearing,offset:[x,y],
-            duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:1250})
+            duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:1250});
+ openSite(place)
+}
+// The side panel lists the cameras nearest a landmark. It never changes `id`, the player or the detector.
+let site=null,backTo=null,opener=null;
+function openSite(p){
+ if(!site)opener=document.activeElement;
+ site=p;backTo=null;
+ text('#siteName',p.name);text('#siteArea',p.area);
+ const near=Landmarks.nearest(p,cams);
+ text('#siteHint',tr('landmarks.nearest',{n:near.length}));
+ $('#nearby').replaceChildren(...near.map(({i,m})=>{
+  const b=document.createElement('button'),name=document.createElement('span');
+  b.type='button';b.dataset.i=i;b.dataset.m=m;b.onclick=()=>{choose(i,p);$('#backToLandmark').focus({preventScroll:true})};
+  name.textContent=streetName(i);name.title=title(i);name.append(document.createElement('small'));
+  b.append(name,document.createElement('b'));return b
+ }));
+ document.body.classList.add('siteOpen');
+ setPanel(true,true);refreshSite();
+ $('aside').scrollTop=0;
+ $('#siteName').focus({preventScroll:true});
+ if(mobile())scrollTo(0,0)
+}
+function refreshSite(){
+ if(!site)return;
+ const put=(el,s)=>{if(el.textContent!==s)el.textContent=s};
+ for(const b of $('#nearby').children){
+  const i=Number(b.dataset.i),c=condition(i),state=Landmarks.rowState(offline(i),c),live=state==='current'||state==='held';
+  const age=live?(state==='held'?tr('last.reading')+' · ':'')+roadWhen(c):'';
+  put(b.querySelector('small'),[Landmarks.distance(Number(b.dataset.m),lang),age].filter(Boolean).join(' · '));
+  put(b.querySelector('b'),live?c.text:tr(state==='none'?'no.estimate':'cam.unavailable'));
+  b.dataset.state=state;b.style.setProperty('--tone',live?c.color:'#959da6')
+ }
+}
+function closeSite(refocus){
+ if(!site)return;
+ site=null;
+ document.body.classList.remove('siteOpen');
+ if(refocus)[opener,$('#landmarkOpen')].find(el=>el?.offsetParent)?.focus()
+}
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]'))closeSite(true)});
+$('#backToLandmark').onclick=()=>visitSite(backTo);
+// The tapped landmark is the nearest one whose frame on screen holds the point.
+function siteAt(pt){
+ if(!view3||map.getZoom()<13.5)return;
+ return sites.map(p=>({p,c:map.project(p.at)})).filter(({p,c})=>{const b=modelBox(p,c);return pt.x>=b.l&&pt.x<=b.r&&pt.y>=b.t&&pt.y<=b.b})
+  .sort((a,b)=>Math.hypot(pt.x-a.c.x,pt.y-a.c.y)-Math.hypot(pt.x-b.c.x,pt.y-b.c.y))[0]?.p
+}
+function modelBox(p,pt){
+ const [half,rise,base]=p.frame,span=Math.min(1.15,2**(map.getZoom()-p.zoom));
+ return {l:pt.x-half*span,r:pt.x+half*span,t:pt.y-rise*span,b:pt.y+base*span}
 }
 function landmarkResult(p){
  const button=document.createElement('button'),area=document.createElement('span');
@@ -227,7 +278,7 @@ function placeSiteLabels(panels,box){
   const b=placeLabels[i];
   const pt=flat?flat.latLngToContainerPoint([...p.at].reverse()):map.project(p.at);
   const w=Math.ceil(textWidth(p.name,'750 13px'))+36;
-  const [half,rise,base]=p.frame,scale=2**(zoom-p.zoom);
+  const base=p.frame[2],scale=2**(zoom-p.zoom);
   const x=Math.round(pt.x-w/2),y=Math.round(pt.y+14+Math.min(165,base*scale));
   const r={l:x,t:y,r:x+w,b:y+30};
   b.hidden=zoom<12.5||x<3||r.r>box.width-3||y<3||r.b>box.height-3||
@@ -238,8 +289,7 @@ function placeSiteLabels(panels,box){
   }
   // Leave the main silhouette clear at close range. Hover cards still have priority.
   if(!flat&&map.getPitch()>25&&scale>.22&&pt.x>=0&&pt.x<=box.width&&pt.y>=0&&pt.y<=box.height){
-   const span=Math.min(1.15,scale);
-   panels.push({l:pt.x-half*span,r:pt.x+half*span,t:pt.y-rise*span,b:pt.y+base*span,model:true})
+   panels.push({...modelBox(p,pt),model:true})
   }
  }
 }
