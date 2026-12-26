@@ -56,6 +56,8 @@ layers:[
 'line-width':['interpolate',['linear'],['zoom'],10,.4,14,['match',['get','class'],['motorway','primary','secondary','trunk'],2,.65],17,['match',['get','class'],['primary','motorway','secondary','trunk'],4,1.4],20,8],
 'line-opacity':['interpolate',['linear'],['zoom'],10,.5,16,.96]}},
 {id:'blocks',type:'fill-extrusion',source:'city','source-layer':'building',minzoom:13.7,
+// OpenFreeMap groups the two 86 m minaret blocks under the first way ID. Both landmark models supply their own.
+filter:['match',['id'],[3974548750,3974548760],false,true],
 paint:{'fill-extrusion-color':['interpolate',['linear'],['get','render_height'],4,'#454649',10,'#65666a',50,'#949599'],
 'fill-extrusion-height':['*',1.45,['coalesce',['get','render_height'],5]],'fill-extrusion-base':['coalesce',['get','render_min_height'],0],
 'fill-extrusion-opacity':['interpolate',['linear'],['zoom'],13.7,0,14.8,.97]}}
@@ -118,17 +120,20 @@ function initMap(){
  map.addControl(new maplibregl.AttributionControl({compact:true}));
  map.easeTo({center:at(mapped(id)?id:0),offset:pad(),duration:0});
  map.on('error',e=>{console.warn(e.error);if(e.sourceId==='city'&&!map.isSourceLoaded('city')){ $('#notice').hidden=false;$('#notice').textContent=tr('tile.err') }});
+ const timeout=setTimeout(()=>{if(!ready&&!flat)fallback()},14500);
  map.once('load',()=>{
+ clearTimeout(timeout);
  ready=true;$('#notice').hidden=true;map.on('move',scheduleTags);scheduleTags();
  setupRoads();
- map.addLayer(Landmarks.layer());
- map.addLayer(Landmark3D.layer(sites,()=>view3));
- // MapLibre drops every custom layer when the WebGL context is lost (a phone tab in the background): put the landmarks back.
+ // MapLibre drops custom layers on context loss. Restore the original order below street names and markers.
+ const custom=[Vehicles.layer,Landmarks.layer(),Landmark3D.layer(sites,()=>view3)];
+ for(const layer of custom)map.addLayer(layer);
  const putBack=()=>{
   if(!map.isStyleLoaded())return map.once('idle',putBack);
-  if(!map.getLayer('landmarks'))map.addLayer(Landmarks.layer());
-  if(!map.getLayer('landmark-detail'))map.addLayer(Landmark3D.layer(sites,()=>view3))
+  for(const layer of custom)if(!map.getLayer(layer.id))map.addLayer(layer,'street-names')
+  ready=true;refreshMap()
  };
+ map.getCanvas().addEventListener('webglcontextlost',()=>{ready=false});
  map.getCanvas().addEventListener('webglcontextrestored',putBack);
  $('#landmarkOpen').disabled=false;
  // Use the existing city tiles, even where no camera has measured traffic.
@@ -173,7 +178,6 @@ function initMap(){
  }
  center(id)
  });
- setTimeout(()=>{if(!ready&&!flat)fallback()},14500)
  }catch(e){console.warn(e);fallback()}
 }
 
@@ -207,6 +211,7 @@ function visitSite(place){
  if(flat){flat.setView([...place.at].reverse(),17);return}
  if(!ready){map?.once('load',()=>visitSite(place));return}
  view3=true;$('#tilt').classList.add('on');
+ openSite(place);
  const narrow=mobile(),height=$('#map').clientHeight;
  // Keep the roof below the controls and the name above the attribution.
  const [half,rise,base]=place.frame;
@@ -214,11 +219,12 @@ function visitSite(place){
  const room=height-(narrow?311:236);
  const scale=Math.min(1,Math.max(.32,room/(rise+base)),width/Math.max(550,half*2.6));
  const zoom=place.zoom+Math.log2(scale);
- const x=pad()[0]+(narrow?0:Math.min(70,width*.08))-(place.key==='mosque'||place.key==='merdeka'?45*scale:0);
+ const x=pad()[0]+(narrow?0:Math.min(70,width*.08))-(place.key==='merdeka'?80:place.key==='mosque'?45:0)*scale;
  const y=(narrow?68:18)+(rise-base)*scale*.5;
- map.flyTo({center:place.at,zoom,pitch:55,bearing:place.bearing,offset:[x,y],
-            duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:1250});
- openSite(place)
+ const target={center:place.at,zoom,pitch:55,bearing:place.bearing,offset:[x,y]};
+ // flyTo skips the offset when reduced motion turns the flight into a jump.
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches)map.easeTo({...target,duration:0});
+ else map.flyTo({...target,duration:1250})
 }
 // The side panel lists the cameras nearest a landmark. It never changes `id`, the player or the detector.
 let site=null,backTo=null,opener=null;

@@ -516,7 +516,6 @@ const Vehicles=(()=>{
   map.addLayer({id:'network',type:'line',source:'network',layout:{'line-cap':'round','line-join':'round'},
    paint:{'line-color':['get','color'],'line-width':['interpolate',['linear'],['zoom'],10,1.4,14,3.2,17,6],
     'line-opacity':['case',['get','none'],.35,['get','held'],.5,.8]}},before);
-  map.addLayer(layer,map.getLayer('markers')?'markers':undefined);
   map.on('mousemove','network',e=>{
    if(hover)return;
    const p=e.features[0].properties;
@@ -554,6 +553,6 @@ const Vehicles=(()=>{
   if(typeof map!=='undefined'&&map?.triggerRepaint)map.triggerRepaint()
  };
  button();
- return {...api,setup,refresh,pick}
+ return {...api,setup,refresh,pick,layer}
 })();
 if(typeof module!=='undefined')module.exports=Vehicles;

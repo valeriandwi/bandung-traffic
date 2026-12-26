@@ -1,13 +1,13 @@
 # Detailed landmark models
 
-The detailed Gedung Sate is shown in 3D from zoom 16 and replaces the simple model from `site/dist/landmarks.js`. Below zoom 16, in flat mode, on weak phones, with data saver, or if anything fails to load, the simple model stays.
+In 3D from zoom 16, the map loads up to two nearby detailed landmarks. Below zoom 16, in flat mode, on weak phones, with data saver, or if anything fails to load, the simple models from `site/dist/landmarks.js` stay.
 
 ## Rebuild the model (Blender 5, headless, uses nothing of an open Blender session)
 
     /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup \
-      --python tools/gedung_sate/build.py -- --out site/dist
+      --python tools/landmarks/gedung_sate.py -- --out site/dist
 
-Takes about 70 s (add `--fast` for a quick draft, `--preview DIR` for Workbench renders). It writes `site/dist/gedung-sate.<hash>.glb` and removes the older one. Put the new name in the `model:` of the Gedung Sate entry in `site/dist/landmarks.js`, then restart `traffic.py` (it reads the file list at start).
+Choose `gedung_sate.py`, `gedung_merdeka.py` or `masjid_raya.py`. Each uses `lib.py` for geometry helpers, baking and export. Add `--fast` for a quick draft or `--preview DIR` for Workbench renders. Each script replaces its own `<name>.<hash>.glb`. Update the corresponding `model` in `site/dist/landmarks.js`, then restart `traffic.py` (it reads the file list at start).
 
 ## Rebuild three.js
 
