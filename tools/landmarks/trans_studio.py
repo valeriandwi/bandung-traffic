@@ -144,7 +144,7 @@ def details():
 
 lib.configure('trans-studio', srgb={PLASTER: (195, 185, 168), STONE: (138, 132, 129),
               ROOF: (172, 135, 82), ROOF_DARK: (57, 60, 72), PORCH_ROOF: (139, 75, 78),
-              GLASS: (59, 73, 89), DOME: (75, 125, 143), GOLD: (220, 183, 79),
+              GLASS: (59, 73, 89), DOME: (75, 125, 143), GOLD: (182, 212, 230),
               REVEAL: (130, 133, 132), FLAT_ROOF: (173, 172, 163)})
 lib.run(solids, None, roofs, details, shadow=(1, 5),
         outline=PARK[:1] + MALL[-3:] + MALL[:8] + PARK[4:],
