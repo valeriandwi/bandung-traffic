@@ -92,7 +92,7 @@ class ModelFiles(unittest.TestCase):
                 self.assertFalse({e for e in used if 'draco' in e.lower() or 'ktx' in e.lower()})
 
     def test_detailed_landmarks_match_the_city_height_scale(self):
-        self.assertTrue({'sate', 'merdeka', 'mosque', 'flame', 'monju', 'cathedral', 'pasupati'} <= {p['key'] for p in self.places})
+        self.assertTrue({'sate', 'merdeka', 'mosque', 'flame', 'monju', 'cathedral', 'pasupati', 'trans-studio'} <= {p['key'] for p in self.places})
         for place in self.places:
             self.assertEqual(place['modelHeight'], 1.45, place['name'])
 
