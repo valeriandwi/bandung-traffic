@@ -16,8 +16,8 @@ const Landmarks=(()=>{
    model:'monju.2784276a.glb',modelHeight:1.45},
   {key:'flame',name:'Bandung Lautan Api',area:'Tegalega',at:[107.60492,-6.93385],angle:0,bearing:-31,zoom:18.46,frame:[82,355,65],
    model:'lautan-api.6574fd07.glb',modelHeight:1.45},
-  {key:'pasupati',name:'Jembatan Pasupati',area:'Cikapundung',at:[107.60646,-6.89921],angle:-29,bearing:165,zoom:17.46,frame:[231,165,60],
-   model:'pasupati.7d993c6a.glb',modelHeight:1.45},
+  {key:'pasupati',name:'Jembatan Pasupati',area:'Cikapundung',at:[107.60646,-6.89921],angle:-29,bearing:-8,zoom:17.61,frame:[231,115,88],
+   model:'pasupati.709da489.glb',modelHeight:1.45},
   {key:'trans-studio',name:'Trans Studio Bandung',area:'Jl. Gatot Subroto',at:[107.63654,-6.92512],angle:10,bearing:125,zoom:16.68,frame:[218,120,178],
    model:'trans-studio.7d6452b3.glb',modelHeight:1.45}
  ];
@@ -188,14 +188,15 @@ const Landmarks=(()=>{
    }
    round(0,0,3,32,14,0xffdc57,.04,9,1,0)
   }else if(place.key==='pasupati'){
-   // Keep the carriageways open over the ground-level traffic.
-   round(-21,0,4,0,53,ivory,2.8,8);
-   for(const y of [-15,0,15])block(.5,y,169,1.5,16,2,stone);
-   for(const x of [-76,84])block(x,0,4,6,0,16,slate);
-   const stay=(x,z)=>join(rectangle(0,18,1.5,1.6).map(([u,v])=>[x,u,v]),
+   // Traffic runs at ground level on each side of the median.
+   const height=53-17.71;
+   round(-21,0,1.5,0,height,ivory,1.1,8);
+   block(.5,0,169,2,0,.9,slate);
+   for(const y of [-16,16])block(.5,y,169,1.6,0,1.1,stone);
+   const stay=(x,z)=>join(rectangle(0,.8,1.5,1.6).map(([u,v])=>[x,u,v]),
                           rectangle(0,z,1.5,1.6).map(([u,v])=>[-21,u,v]),trim);
-   for(let i=0;i<5;i++)stay(-54-7*i,34+3.8*i);
-   for(let i=0;i<9;i++)stay(-3+10*i,36+1.65*i)
+   for(let i=0;i<5;i++)stay(-54-7*i,height-19+3.8*i);
+   for(let i=0;i<9;i++)stay(-3+10*i,height-17+1.65*i)
   }else if(place.key==='trans-studio'){
    // The indoor park, mall, glass pyramid and coaster.
    const park=[[-112,-171],[-97,-186],[70,-136],[70,-80],[-92,-80],[-112,-133]];

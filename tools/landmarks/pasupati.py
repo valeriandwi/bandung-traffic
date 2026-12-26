@@ -7,42 +7,37 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import *
 import lib
 
-DECK = 17.71
+# The map draws flyover traffic at ground level. Keep only the structure above the deck.
+PYLON = 53 - 17.71
 
 
 def solids():
     bm = bmesh.new()
-    cone(bm, 0, 0, 0, 5, 3.5, DECK, STONE)
-    cone(bm, 0, 0, DECK, 3.5, 2.8, 53-DECK, PLASTER)
-    for x in (-55, 106):
-        box(bm, x-2, x+2, -3, 3, 0, DECK-2, STONE)
+    cone(bm, 0, 0, 0, 1.4, 1.1, PYLON, PLASTER)
     return [bm]
 
 
-def girders():
+def barriers():
     bm = bmesh.new()
-    # Only the median and parapets. Traffic is drawn at ground level between them.
-    box(bm, -63, 106, -1.4, 1.4, DECK-2, DECK+.5, STONE)
+    box(bm, -63, 106, -1, 1, 0, .9, STONE)
     for side in (-1, 1):
-        y = side*15.4
-        box(bm, -63, 106, y-.65, y+.65, DECK-1.5, DECK, STONE)
-        box(bm, -63, 106, y-.45, y+.45, DECK, DECK+1, PLASTER)
+        y = side*16
+        box(bm, -63, 106, y-.8, y+.8, 0, .4, STONE)
+        box(bm, -63, 106, y-.5, y+.5, .4, 1.1, PLASTER)
         for x in range(-60, 106, 5):
-            box(bm, x-.4, x+.4, y-.7, y+.7, DECK-1.6, DECK+.9, REVEAL)
-    for x in (-55, 106):
-        box(bm, x-2.5, x+2.5, -15.5, 15.5, DECK-3, DECK-.5, STONE)
+            box(bm, x-.4, x+.4, y-.65, y+.65, 0, 1.2, REVEAL)
     return bm
 
 
 def stay(bm, x, y, z, radius):
     # Enlarge the stays to hold a continuous pixel at zoom 16. Sleeves at both ends.
-    a = math.atan2(z-DECK, x)
+    a = math.atan2(z-.85, x)
     for start, end, r, mat in [(0, .07, radius+.15, REVEAL), (.06, .94, radius, SILL),
                                (.93, 1, radius+.25, GOLD)]:
         shell = Shell(bm)
         for t in (start, end):
             row = [(x*t + r*math.sin(a)*math.cos(i*math.pi/4), y + r*math.sin(i*math.pi/4),
-                    z + (DECK-z)*t + r*math.cos(a)*math.cos(i*math.pi/4)) for i in range(8)]
+                    z + (.85-z)*t + r*math.cos(a)*math.cos(i*math.pi/4)) for i in range(8)]
             if t == start:
                 shell.face(row, mat)
                 prev = row
@@ -54,19 +49,19 @@ def stay(bm, x, y, z, radius):
 
 def details():
     bm = bmesh.new()
-    cone(bm, 0, 0, DECK, 3.7, 3.6, 4, ROOF)
+    cone(bm, 0, 0, 0, 1.5, 1.45, 4, ROOF)
     for side in (-1, 1):
-        y = 2.5*side
-        box(bm, -2, 2, y-.5, y+.5, 33, 53, PORCH_ROOF)
-        box(bm, -.7, .7, y-.6, y+.6, 33, 52, PLASTER)
+        y = side
+        box(bm, -1.6, 1.6, y-.45, y+.45, PYLON-20, PYLON, PORCH_ROOF)
+        box(bm, -.6, .6, y-.5, y+.5, PYLON-20, PYLON-1, PLASTER)
         for i in range(5):
-            stay(bm, -33-7*i, side*.72, 34+3.8*i, .57)
+            stay(bm, -33-7*i, side*.6, PYLON-19+3.8*i, .57)
     for i in range(9):
-        stay(bm, 18+10*i, 0, 36+1.65*i, .63)
+        stay(bm, 18+10*i, 0, PYLON-17+1.65*i, .63)
     return bm
 
 
 lib.configure('pasupati', center=(-21, 0), srgb={PLASTER: (214, 210, 200), STONE: (132, 138, 148),
               SILL: (211, 210, 202), GLASS: (161, 161, 157), ROOF: (68, 99, 129), PORCH_ROOF: (153, 104, 129)})
-lib.run(solids, None, girders, details, outline=[(-4, -4), (4, -4), (4, 4), (-4, 4)], shadow=(1, 2),
+lib.run(solids, None, barriers, details, outline=[(-2, -1), (2, -1), (2, 1), (-2, 1)], shadow=(.5, .5),
         views={'front': (16, 64, 300, (0, 0, 22)), 'behind': (157, 55, 310, (0, 0, 22))})
