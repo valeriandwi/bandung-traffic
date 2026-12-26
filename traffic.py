@@ -733,7 +733,7 @@ PUBLIC_FILES=frozenset("""
 HASHED=re.compile(r'^[a-z0-9-]+(?:\.min)?\.[0-9a-f]{8}\.(?:glb|js)$')
 PUBLIC_FILES|={p.name for p in WEB.iterdir() if HASHED.match(p.name)}
 
-# The map page is at /atlas. Until the commute page exists, / shows the map too.
+# Both / and /atlas show the map.
 PAGES={'/':'atlas.html','/atlas':'atlas.html'}
 
 
