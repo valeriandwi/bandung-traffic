@@ -1,15 +1,14 @@
-"""Builds the detailed Gedung Sate model: site/dist/gedung-sate.<hash>.glb
+"""What every detailed landmark model shares: materials, geometry helpers, boolean masonry, hidden-face removal,
+UV atlas, the Cycles bake (light and contact shadow baked into one 1024 px texture), glTF export with a content hash
+in the name, and the Workbench previews. A landmark is one short script that builds its shapes and calls `run`.
 
-Run headless, never in an open Blender session:
+Run a landmark headless, never in an open Blender session:
   /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup \
-      --python tools/gedung_sate/build.py -- [--out site/dist] [--preview DIR] [--fast] [--no-bake]
+      --python tools/landmarks/<name>.py -- [--out site/dist] [--preview DIR] [--fast] [--no-bake] [--atlas PNG]
 
-Shape: OpenStreetMap footprint (way 634270768: a 111 x 40 m bar and a 39 x 35 m rear stem, heading -1 deg,
-origin = the landmark's `at` in site/dist/landmarks.js) and public photographs as reference only.
-No photo, trace or downloaded model goes into the texture: every pixel is baked from the geometry below.
-
-Axes here are Blender's: x east, y NORTH, z up, metres. The building front faces north (+y).
+Axes are Blender's: x east, y NORTH, z up, metres, origin = the landmark's `at` in site/dist/landmarks.js.
 glTF export turns this into y up; the loader maps it back onto east, south, up.
+No photo, trace or downloaded model goes into a texture: every pixel is baked from the geometry.
 """
 import bpy, bmesh, math, os, sys, hashlib
 import numpy as np
@@ -24,18 +23,35 @@ FAST = '--fast' in argv            # fewer samples, for iterating on the shape
 NOBAKE = '--no-bake' in argv       # flat colours only, no bake and no export
 SIZE = 1024
 FASCIA = 1.0                       # 0 while building the roof volumes used to find hidden faces
+NAME = 'landmark'                  # file name stem of the export
+RECESS = .4                        # how deep window openings go
 
 # Material slots, in order. The index is shared by the building, the roofs and the window cutters.
-PLASTER, STONE, ROOF, ROOF_DARK, GOLD, GLASS, REVEAL, PORCH_ROOF, SILL = range(9)
-# Muted, about 70 % of the saturation of the real colours. Nothing near the road colours (red, yellow, green).
-_srgb = {PLASTER: (200, 193, 178), STONE: (130, 124, 115), ROOF: (128, 89, 66), ROOF_DARK: (38, 35, 36),
-         GOLD: (160, 142, 96), GLASS: (44, 54, 64), REVEAL: (96, 92, 85), PORCH_ROOF: (104, 74, 62), SILL: (190, 183, 168)}
-COLORS = {k: tuple(((c / 255 + .055) / 1.055) ** 2.4 if c > 10 else c / 255 / 12.92 for c in v) for k, v in _srgb.items()}   # linear
+PLASTER, STONE, ROOF, ROOF_DARK, GOLD, GLASS, REVEAL, PORCH_ROOF, SILL, LAWN, DOME = range(11)
+# Muted, about 70 % of the saturation of the real colours. Nothing near the road colours (green, orange, red).
+SRGB = {PLASTER: (200, 193, 178), STONE: (130, 124, 115), ROOF: (128, 89, 66), ROOF_DARK: (38, 35, 36),
+        GOLD: (160, 142, 96), GLASS: (44, 54, 64), REVEAL: (96, 92, 85), PORCH_ROOF: (104, 74, 62), SILL: (190, 183, 168),
+        LAWN: (70, 74, 54), DOME: (120, 124, 120)}
 CONSTANT = (GOLD, GLASS, REVEAL, SILL)   # flat colours: they share a few texels instead of taking atlas space
 # Texel density per material relative to the walls: roofs are seen from far and are mostly flat.
 DENSITY = {PLASTER: 1.0, STONE: .6, ROOF: .42, ROOF_DARK: .5, PORCH_ROOF: .6}
 STRIP_V = .962                     # the atlas above this row holds the constant swatches and the shadow gradient
+CENTER = (0, 0)                    # the whole model is moved by this before the bake
 
+
+def configure(name, srgb=None, constant=None, density=None, recess=None, center=None):
+    """Called once by a landmark script before it builds anything."""
+    global NAME, SRGB, CONSTANT, DENSITY, RECESS, CENTER, COLORS
+    NAME = name
+    SRGB = {**SRGB, **(srgb or {})}
+    CONSTANT = constant or CONSTANT
+    DENSITY = density or DENSITY
+    RECESS = RECESS if recess is None else recess
+    CENTER = center or CENTER
+    COLORS = {k: tuple(((c / 255 + .055) / 1.055) ** 2.4 if c > 10 else c / 255 / 12.92 for c in v) for k, v in SRGB.items()}   # linear
+
+
+configure('landmark')
 
 # ---------------------------------------------------------------- geometry helpers
 class Shell:
@@ -142,144 +158,16 @@ def bays(a, b, target=4.3):
     return [a + (i + .5) * (b - a) / n for i in range(n)]
 
 
-# ---------------------------------------------------------------- the building
-# The footprint from OpenStreetMap, relative to the landmark point, grown by GROW and moved by CENTER_X (the digitised
-# outline is a little skewed and sits 0.55 m west of the landmark point). The map still draws its own grey block for the
-# building; with the walls this far out, window recesses (RECESS deep) stay in front of it and nothing shows through.
-GROW, RECESS, CENTER_X = 1.1, .4, -.55
-BAR_X, BAR_Y0, BAR_Y1 = 55.5 + GROW, -19.4 - GROW, 20.2 + GROW
-STEM_X, STEM_Y0 = 19.5 + GROW, -54.0 - GROW
-EAVE, PAV, BLOCK = 12.4, 13.9, 21.0            # wall heights: wings, end pavilions, central block
-SHAFT = BLOCK + 5.6                            # top of the tower shaft
-LANT = SHAFT + 4.7                             # top of the lantern, where the first dark roof starts
-TY = 2.8                                       # tower axis (y); x = 0
 
-
-def solids():
-    """The masonry as overlapping boxes; the exact boolean unions them and removes what is inside."""
-    parts = []
-    def b(*a, mat=PLASTER):
-        bm = bmesh.new(); box(bm, *a, mat=mat); parts.append(bm)
-    b(-BAR_X, BAR_X, BAR_Y0, BAR_Y1, 0, EAVE)
-    b(-STEM_X, STEM_X, STEM_Y0, BAR_Y0 + .5, 0, EAVE)
-    for s in (-1, 1):                                               # end pavilions stand a little higher
-        b(*sorted((s * 38, s * BAR_X)), BAR_Y0, BAR_Y1, 0, PAV)
-    b(-17, 17, -14, BAR_Y1, 0, BLOCK)                               # central block
-    b(-7.8, 7.8, TY - 7.8, TY + 7.8, BLOCK - .5, SHAFT)             # tower shaft
-    b(-8.5, 8.5, TY - 8.5, TY + 8.5, SHAFT, SHAFT + 1.4)             # parapet band
-    b(-5.6, 5.6, TY - 5.6, TY + 5.6, SHAFT + 1.4, LANT)            # lantern under the first dark roof
-    b(-8, 8, BAR_Y1 - .5, 24.8, 0, 5.8)                             # porch
-    for k in range(3):                                              # steps, widest at the bottom
-        b(-6.8, 6.8, 24.6, 24.8 + 1.2 * (2 - k), 0, .42 * (k + 1), mat=STONE)
-    for dx in (-7.6, 0, 7.6):                                       # porch piers
-        b(dx - .6, dx + .6, 24.3, 25.0, 0, 5.8)
-    b(-BAR_X - .35, BAR_X + .35, BAR_Y0 - .35, BAR_Y1 + .35, 0, 1.3, mat=STONE)      # plinth
-    b(-STEM_X - .35, STEM_X + .35, STEM_Y0 - .35, BAR_Y0 + .6, 0, 1.3, mat=STONE)
-    for x, y0, y1 in ((BAR_X, BAR_Y0, BAR_Y1), (STEM_X, STEM_Y0, BAR_Y0 + .5)):      # string course, cornice
-        for z in (6.2, EAVE - .8):
-            b(-x - .3, x + .3, y0 - .3, y1 + .3, z, z + .5)
-    for z in (6.2, BLOCK - .8):
-        b(-17.3, 17.3, -14.3, BAR_Y1 + .3, z, z + .5)
-    for s in (-1, 1):
-        b(*sorted((s * 37.8, s * (BAR_X + .3))), BAR_Y0 - .3, BAR_Y1 + .3, PAV - .8, PAV)
-        for cx in (s * (BAR_X - .4), s * 38.4):                                       # pavilion pilasters
-            for cy in (BAR_Y0, BAR_Y1):
-                b(cx - .55, cx + .55, cy - .45, cy + .45, 1.3, PAV)
-    for cx in (-17, 17):
-        for cy in (-14, BAR_Y1):
-            b(cx - .6, cx + .6, cy - .5, cy + .5, 1.3, BLOCK)
-    for axis, wall, sign, u, w, z0, h, arch in specs():                            # a sill under every upper window
-        if not arch and z0 < 15:
-            lo, hi = sorted((wall, wall + sign * .3))
-            (b(u - w / 2 - .3, u + w / 2 + .3, lo, hi, z0 - .3, z0, mat=SILL) if axis == 'y'
-             else b(lo, hi, u - w / 2 - .3, u + w / 2 + .3, z0 - .3, z0, mat=SILL))
-    def pilasters(a, c, wall, sign, z0, z1, skip=()):         # a vertical strip between every two bays
-        n = max(1, round((c - a) / 4.3))
-        for i in range(n + 1):
-            x = a + i * (c - a) / n
-            if not any(lo < x < hi for lo, hi in skip):
-                lo, hi = sorted((wall - .1 * sign, wall + sign * .3))
-                b(x - .3, x + .3, lo, hi, z0, z1)
-    pilasters(-16, 16, BAR_Y1, 1, 6.7, BLOCK - .8, skip=((-3.2, 3.2),))
-    for s in (-1, 1):
-        for wall, sign in ((BAR_Y1, 1), (BAR_Y0, -1)):
-            pilasters(*sorted((s * (BAR_X - 1.4), s * 38.6)), wall, sign, 1.3, PAV - .8)
-    b(-2.5, 2.5, BAR_Y1 - .2, BAR_Y1 + 1.0, 7.2, 15.8)                              # niche above the porch
-    b(-3.2, 3.2, BAR_Y1 - .2, BAR_Y1 + 1.5, 7.0, 7.5, mat=STONE)
-    return parts
-
-
-def specs():
-    """Every window as (axis, wall, sign, u, width, z0, height, arch). One list drives the openings and the sills."""
-    out = []
-    def row(axis, wall, sign, a, b, z0, h, arch, w, skip=()):
-        out.extend((axis, wall, sign, u, w, z0, h, arch) for u in bays(a, b) if not any(lo < u < hi for lo, hi in skip))
-    both = lambda *a: (row(*a, 1.5, 3.9, True, 2.0), row(*a, 7.1, 3.5, False, 1.8))
-    for a, b in ((-BAR_X + 1.4, -38.6), (-37.4, -17.9), (17.9, 37.4), (38.6, BAR_X - 1.4)):
-        both('y', BAR_Y1, 1, a, b)                                                   # bar front
-    for a, b in ((-16, -9.2), (9.2, 16)):
-        row('y', BAR_Y1, 1, a, b, 1.5, 3.9, True, 2.0)
-    row('y', BAR_Y1, 1, -16, 16, 7.1, 3.5, False, 1.8, skip=((-3.6, 3.6),))
-    row('y', BAR_Y1, 1, -16, 16, 14.2, 4.2, False, 1.7, skip=((-4.2, 4.2),))
-    row('y', BAR_Y1 + 1.0, 1, -.9, .9, 8.2, 4.6, True, 1.8)                          # niche window
-    row('y', 24.9, 1, -6.2, 6.2, 1.8, 3.7, True, 2.4, skip=((-3.5, 3.5),))           # porch arches
-    out.append(('y', 24.9, 1, 0, 3.0, .6, 4.4, True))                                # the door
-    for a, b in ((-BAR_X + 1.4, -STEM_X - 1), (STEM_X + 1, BAR_X - 1.4)):
-        both('y', BAR_Y0, -1, a, b)                                                  # bar back
-    for sx in (-1, 1):
-        both('x', sx * BAR_X, sx, BAR_Y0 + 2, BAR_Y1 - 2)                            # bar ends
-        both('x', sx * STEM_X, sx, STEM_Y0 + 2, BAR_Y0 - 2)                          # stem sides
-        row('x', sx * 7.8, sx, TY - 5.5, TY + 5.5, BLOCK + 1.2, 4.2, True, 1.9)      # tower shaft
-        row('x', sx * 5.6, sx, TY - 3.5, TY + 3.5, SHAFT + 2.1, 2.0, False, 1.1)     # lantern
-    both('y', STEM_Y0, -1, -STEM_X + 1.5, STEM_X - 1.5)                              # stem end
-    for sy in (-1, 1):
-        row('y', TY + sy * 7.8, sy, -5.5, 5.5, BLOCK + 1.2, 4.2, True, 1.9)
-        row('y', TY + sy * 5.6, sy, -3.5, 3.5, SHAFT + 2.1, 2.0, False, 1.1)
-    return out
-
-
-def windows():
+def windows(specs):
     cut = bmesh.new()
-    for spec in specs():
+    for spec in specs:
         cutter(cut, *spec)
     return cut
 
 
-def roofs():
-    bm = bmesh.new()
-    hip(bm, -38, 38, BAR_Y0, BAR_Y1, EAVE, 3.6, 9.5)                                 # wings
-    for s in (-1, 1):
-        hip(bm, *sorted((s * 38.1, s * BAR_X)), BAR_Y0, BAR_Y1, PAV, 5.6, 7.2)        # end pavilions
-    hip(bm, -STEM_X, STEM_X, STEM_Y0, BAR_Y0 + .5, EAVE, 3.8, 9)                    # rear stem
-    hip(bm, -17, 17, -14, BAR_Y1, BLOCK, 3.2, 6.5, over=1.6)                         # central block
-    hip(bm, -8, 8, BAR_Y1 - .5, 24.8, 5.8, 1.5, 2.4, over=.9, mat=PORCH_ROOF)       # porch
-    for s in (-1, 1):                                                                # low skirt roofs over the wings' ground floor
-        hip(bm, *sorted((s * 18.2, s * 37.4)), BAR_Y1 - .1, BAR_Y1 + .1, 6.3, .6, 2.0, over=1.9, fascia=.3, mat=PORCH_ROOF)
-    # tower: three dark hipped roofs, each on a dark neck, then the spire
-    hip(bm, -5.6, 5.6, TY - 5.6, TY + 5.6, LANT, 2.0, 4.0, over=1.9, fascia=.5, mat=ROOF_DARK)
-    box(bm, -2.8, 2.8, TY - 2.8, TY + 2.8, LANT + 1.9, LANT + 3.0, ROOF_DARK)
-    hip(bm, -2.8, 2.8, TY - 2.8, TY + 2.8, LANT + 3.0, 1.7, 2.6, over=1.3, fascia=.45, mat=ROOF_DARK)
-    box(bm, -1.8, 1.8, TY - 1.8, TY + 1.8, LANT + 4.6, LANT + 5.5, ROOF_DARK)
-    hip(bm, -1.8, 1.8, TY - 1.8, TY + 1.8, LANT + 5.5, 1.6, 2.7, over=.9, fascia=.4, mat=ROOF_DARK)
-    return bm
-
-
-def details():
-    """The spire with its six ornaments."""
-    bm = bmesh.new()
-    z0 = LANT + 7.1
-    cone(bm, 0, TY, z0 - .1, .75, .45, 1.0, GOLD, 8)
-    cone(bm, 0, TY, z0 + .9, .2, .14, 6.9, GOLD, 6)                  # the pole
-    for i in range(6):                                              # the six ornaments of the "sate"
-        ball(bm, 0, TY, z0 + 1.5 + i * 1.0, .6 - .06 * i, GOLD, 8, 5)
-    cone(bm, 0, TY, z0 + 7.7, .14, .02, 1.6, GOLD, 6)
-    return bm
-
-
-def apron():
-    """A flat strip around the footprint that carries the soft contact shadow (alpha gradient in the atlas)."""
-    outline = [(-BAR_X, BAR_Y1), (BAR_X, BAR_Y1), (BAR_X, BAR_Y0), (STEM_X, BAR_Y0), (STEM_X, STEM_Y0),
-               (-STEM_X, STEM_Y0), (-STEM_X, BAR_Y0), (-BAR_X, BAR_Y0)]   # clockwise seen from above
+def apron(outline, gap=.6, reach=9.0):
+    """A flat strip around a footprint (corners clockwise seen from above) that carries the soft contact shadow."""
     n = len(outline)
     inner, outer = [], []
     for i in range(n):
@@ -288,8 +176,8 @@ def apron():
         n1, n2 = Vector((d1.y, -d1.x)), Vector((d2.y, -d2.x))             # outward normals
         m = (n1 + n2).normalized()
         k = 1 / max(.5, m.dot(n1))
-        inner.append(a - m * k * .6)
-        outer.append(a + m * k * 9.0)
+        inner.append(a - m * k * gap)
+        outer.append(a + m * k * reach)
     bm = bmesh.new()
     for i in range(n):
         j = (i + 1) % n
@@ -330,7 +218,7 @@ def boolean(ob, operand, op):
 
 def build_materials():
     mats = []
-    for i in range(9):
+    for i in range(len(COLORS)):
         mat = bpy.data.materials.new(f'm{i}')
         mat.use_nodes = True
         mat.diffuse_color = (*COLORS[i], 1)
@@ -460,7 +348,7 @@ def drop_hidden(ob, solids, self_test=True):
     return len(kill)
 
 
-def build_mass():
+def build_mass(solids, specs, roofs, details):
     parts = [mesh_object(p, 'p') for p in solids()]
     body = parts[0]
     for ob in parts[1:]:
@@ -473,7 +361,7 @@ def build_mass():
     bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(.5), verts=bm.verts, edges=bm.edges, delimit={'MATERIAL'})
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.z < -.9], context='FACES')   # undersides, never seen
     bm.to_mesh(body.data); bm.free()
-    cut = mesh_object(windows(), 'cut')
+    cut = mesh_object(windows(specs()), 'cut')
     recalc(cut)
     boolean(body, cut, 'DIFFERENCE')
     bpy.data.objects.remove(cut)
@@ -531,7 +419,9 @@ def unwrap(scene, body):
     print('ISLANDS', islands, 'TRIANGLES', tris)
 
 
-def main():
+
+def run(solids, specs, roofs, details, outline, views, shadow=(.6, 9.0)):
+    """Build, unwrap, bake, export and preview one landmark. `outline` is its footprint for the contact shadow."""
     global MATS
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
@@ -541,10 +431,10 @@ def main():
     atlas.colorspace_settings.name = 'sRGB'
     for i, m in enumerate(MATS):
         shade_nodes(m, atlas, i)
-    body = build_mass()
+    body = build_mass(solids, specs, roofs, details)
     unwrap(scene, body)
 
-    shadow = mesh_object(apron(), 'shadow')
+    shadow = mesh_object(apron(outline, *shadow), 'shadow')
     shadow.data.uv_layers.new(name='UVMap')
     bm = bmesh.new(); bm.from_mesh(shadow.data)
     uv = bm.loops.layers.uv.verify()
@@ -554,7 +444,7 @@ def main():
     bm.to_mesh(shadow.data); bm.free()
 
     for ob in (body, shadow):
-        ob.location.x = CENTER_X
+        ob.location.x, ob.location.y = CENTER
     bpy.ops.object.select_all(action='SELECT')
     bpy.ops.object.transform_apply(location=True)
     if not NOBAKE:
@@ -565,7 +455,9 @@ def main():
             atlas.filepath_raw, atlas.file_format = ATLAS_PNG, 'PNG'
             atlas.save()
     if PREVIEW:
-        preview(scene, body, shadow, atlas)
+        preview(scene, body, shadow, atlas, views)
+
+
 
 
 def bake(scene, body, atlas):
@@ -637,7 +529,7 @@ def export(body, shadow, atlas):
     for ob in bpy.data.objects:
         ob.select_set(ob in (body, shadow))
     os.makedirs(OUT, exist_ok=True)
-    tmp = os.path.join(OUT, '_gedung-sate.glb')
+    tmp = os.path.join(OUT, f'_{NAME}.glb')
     bpy.ops.export_scene.gltf(
         filepath=tmp, export_format='GLB', use_selection=True, export_apply=True, export_yup=True,
         export_normals=False, export_texcoords=True, export_vertex_color='NONE', export_attributes=False,
@@ -646,16 +538,17 @@ def export(body, shadow, atlas):
         export_meshopt_compression_enable=True, export_meshopt_extension='EXT_meshopt_compression',
         export_draco_mesh_compression_enable=False)
     data = open(tmp, 'rb').read()
-    name = f'gedung-sate.{hashlib.sha256(data).hexdigest()[:8]}.glb'
+    name = f'{NAME}.{hashlib.sha256(data).hexdigest()[:8]}.glb'
     for old in os.listdir(OUT):
-        if old.startswith('gedung-sate.') and old.endswith('.glb'):
+        if old.startswith(NAME + '.') and old.endswith('.glb'):
             os.remove(os.path.join(OUT, old))
     os.replace(tmp, os.path.join(OUT, name))
     print('WROTE', name, len(data), 'bytes')
 
 
-def preview(scene, body, shadow, atlas):
-    """Unlit renders from the app's camera angle and from closer. With --no-bake, flat material colours."""
+def preview(scene, body, shadow, atlas, views):
+    """Unlit renders from the app's camera angle and from closer. With --no-bake, flat material colours.
+    `views`: name -> (bearing, pitch, distance in metres, target)."""
     os.makedirs(PREVIEW, exist_ok=True)
     scene.render.engine = 'BLENDER_WORKBENCH'
     sh = scene.display.shading
@@ -672,10 +565,6 @@ def preview(scene, body, shadow, atlas):
     cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); bpy.context.collection.objects.link(cam)
     cam.data.angle = math.radians(36.87); cam.data.clip_end = 3000
     scene.camera = cam
-    views = {   # name: (bearing, pitch, distance in metres, target)
-        'flyto': (157, 55, 330, (0, 8, 14)), 'front': (180, 70, 130, (0, 8, 12)), 'behind': (-23, 50, 300, (0, 0, 14)),
-        'tower': (165, 62, 80, (0, 4, 32)), 'low': (180, 82, 120, (0, 8, 14)), 'side': (90, 62, 260, (0, 0, 12)),
-    }
     for name, (bearing, pitch, dist, tgt) in views.items():
         b, p = math.radians(bearing), math.radians(pitch)
         d = Vector((math.sin(b) * math.sin(p), math.cos(b) * math.sin(p), -math.cos(p)))   # view direction
@@ -684,5 +573,3 @@ def preview(scene, body, shadow, atlas):
         scene.render.filepath = os.path.join(PREVIEW, f'{name}.png')
         bpy.ops.render.render(write_still=True)
 
-
-main()
