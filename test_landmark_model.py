@@ -6,7 +6,6 @@ from pathlib import Path
 import traffic
 
 DIST = Path(__file__).resolve().parent / 'site' / 'dist'
-MODEL = re.compile(r"model:'([^']+)'")
 KB = 1000
 LIMITS = dict(bytes=400 * KB, triangles=40000, texture=1024, textures=1, three_gzip=200 * KB)
 
@@ -41,13 +40,22 @@ def webp_size(blob):
 
 
 def models():
-    return sorted(MODEL.findall((DIST / 'landmarks.js').read_text()))
+    out = subprocess.run(['node', '-e', """
+        const {places} = require('./landmarks.js');
+        console.log(JSON.stringify(places.filter(p => p.model)));
+    """], cwd=DIST, capture_output=True, text=True, check=True).stdout
+    return json.loads(out)
 
 
 class ModelFiles(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.places = models()
+        cls.names = [p['model'] for p in cls.places]
+
     def test_every_landmark_model_exists_and_its_name_carries_its_hash(self):
-        self.assertTrue(models())
-        for name in models():
+        self.assertCountEqual(self.names, [p.name for p in DIST.glob('*.glb')])
+        for name in self.names:
             with self.subTest(name=name):
                 path = DIST / name
                 self.assertTrue(path.is_file(), 'a landmark points at a model that is not in site/dist')
@@ -55,7 +63,7 @@ class ModelFiles(unittest.TestCase):
                                  hashlib.sha256(path.read_bytes()).hexdigest()[:8])
 
     def test_every_model_is_within_the_limits(self):
-        for name in models():
+        for name in self.names:
             with self.subTest(name=name):
                 size = (DIST / name).stat().st_size
                 self.assertLessEqual(size, LIMITS['bytes'])
@@ -73,24 +81,20 @@ class ModelFiles(unittest.TestCase):
                 self.assertEqual(image['mimeType'], 'image/webp')
                 view = doc['bufferViews'][image['bufferView']]
                 blob = binary[view['byteOffset']:view['byteOffset'] + view['byteLength']]
-                self.assertLessEqual(max(webp_size(blob)), LIMITS['texture'])
+                self.assertEqual(webp_size(blob), (LIMITS['texture'],) * 2)
 
     def test_meshopt_only_no_draco_and_no_ktx2(self):
-        for name in models():
+        for name in self.names:
             with self.subTest(name=name):
                 doc, _ = glb(DIST / name)
                 used = set(doc.get('extensionsUsed', []))
                 self.assertIn('EXT_meshopt_compression', used)
                 self.assertFalse({e for e in used if 'draco' in e.lower() or 'ktx' in e.lower()})
 
-    def test_model_heights_are_one_number_in_the_landmark_entry(self):
-        out = subprocess.run(['node', '-e', """
-            const L = require('./landmarks.js');
-            console.log(JSON.stringify(L.places.filter(p => p.model).map(p => [p.model, p.modelHeight])));
-        """], cwd=DIST, capture_output=True, text=True, check=True).stdout
-        for name, height in json.loads(out):
-            self.assertIsInstance(height, (int, float))
-            self.assertTrue(.5 <= height <= 2, name)
+    def test_detailed_landmarks_match_the_city_height_scale(self):
+        self.assertTrue({'sate', 'merdeka', 'mosque'} <= {p['key'] for p in self.places})
+        for place in self.places:
+            self.assertEqual(place['modelHeight'], 1.45, place['name'])
 
 
 class ThreeBundle(unittest.TestCase):
@@ -246,17 +250,17 @@ class WhenItShows(unittest.TestCase):
             console.warn = () => { warned++; };
             global.maplibregl = {MercatorCoordinate: {fromLngLat: ([x, y]) => ({x, y, meterInMercatorCoordinateUnits: () => 1e-8})}};
             global.matchMedia = () => ({matches: false});
-            const place = {key: 'x', at: [107.6, -6.9], angle: 0, model: 'missing.00000000.glb', modelHeight: 1.45};
+            const places = require('./landmarks.js').places.filter(p => p.model);
             const canvas = {clientWidth: 800, clientHeight: 600};
             const map = {getCanvas: () => canvas, project: () => ({x: 400, y: 300}), getZoom: () => 17,
                          on: (n, f) => attached.push(f), off() {}, triggerRepaint() {}};
-            const layer = D.layer([place], () => true);
+            const layer = D.layer(places, () => true);
             layer.onAdd(map, {});
             setTimeout(() => {
-                assert.equal(place.covered, null, 'the simple model must stay');
-                assert.equal(warned, 1);
+                for (const place of places) assert.equal(place.covered, null, place.name);
+                assert.equal(warned, places.length);
                 attached.forEach(f => f());              // the map moves again
-                setTimeout(() => { assert.equal(warned, 1, 'no retry on every move'); }, 50);
+                setTimeout(() => { assert.equal(warned, places.length, 'no retry on every move'); }, 50);
             }, 200);
         """)
 

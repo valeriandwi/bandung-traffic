@@ -6,8 +6,10 @@ const Landmarks=(()=>{
  const places=[
   {key:'sate',name:'Gedung Sate',area:'Gasibu',at:[107.61878,-6.90250],angle:-1,bearing:157,zoom:17.65,frame:[175,150,88],
    model:'gedung-sate.812c087c.glb',modelHeight:1.45},
-  {key:'mosque',name:'Masjid Raya Bandung',area:'Alun-Alun',at:[107.60629,-6.92187],angle:21,bearing:-47,zoom:17.32,frame:[145,278,87]},
-  {key:'merdeka',name:'Gedung Merdeka',area:'Asia Afrika',at:[107.60912,-6.92107],angle:7,bearing:-19,zoom:18.08,frame:[225,116,130]},
+  {key:'mosque',name:'Masjid Raya Bandung',area:'Alun-Alun',at:[107.60629,-6.92187],angle:21,bearing:-91,zoom:17.32,frame:[175,220,172],
+   model:'masjid-raya.6870765d.glb',modelHeight:1.45},
+  {key:'merdeka',name:'Gedung Merdeka',area:'Asia Afrika',at:[107.60912,-6.92107],angle:7,bearing:-19,zoom:18.08,frame:[225,116,130],
+   model:'gedung-merdeka.e0750bf6.glb',modelHeight:1.45},
   {key:'cathedral',name:'Katedral Santo Petrus',area:'Jl. Merdeka',at:[107.61068,-6.91484],angle:5,bearing:63,zoom:18.25,frame:[128,233,80]},
   {key:'monju',name:'Monumen Perjuangan',area:'Dipati Ukur',at:[107.61854,-6.89344],angle:0,bearing:19,zoom:18.02,frame:[150,157,112]},
   {key:'flame',name:'Bandung Lautan Api',area:'Tegalega',at:[107.60492,-6.93385],angle:0,bearing:-31,zoom:18.32,frame:[82,275,67]}

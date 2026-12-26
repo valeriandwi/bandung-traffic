@@ -26,7 +26,7 @@ def solids():
     """The masonry as overlapping boxes; the exact boolean unions them and removes what is inside."""
     parts = []
     def b(*a, mat=PLASTER):
-        bm = bmesh.new(); box(bm, *a, mat=mat); parts.append(bm)
+        parts.append(block(*a, mat=mat))
     b(-BAR_X, BAR_X, BAR_Y0, BAR_Y1, 0, EAVE)
     b(-STEM_X, STEM_X, STEM_Y0, BAR_Y0 + .5, 0, EAVE)
     for s in (-1, 1):                                               # end pavilions stand a little higher
@@ -44,7 +44,7 @@ def solids():
     b(-STEM_X - .35, STEM_X + .35, STEM_Y0 - .35, BAR_Y0 + .6, 0, 1.3, mat=STONE)
     for x, y0, y1 in ((BAR_X, BAR_Y0, BAR_Y1), (STEM_X, STEM_Y0, BAR_Y0 + .5)):      # string course, cornice
         for z in (6.2, EAVE - .8):
-            b(-x - .3, x + .3, y0 - .3, y1 + .3, z, z + .5)
+            parts.append(cornice(-x, x, y0, y1, z))
     for z in (6.2, BLOCK - .8):
         b(-17.3, 17.3, -14.3, BAR_Y1 + .3, z, z + .5)
     for s in (-1, 1):
@@ -105,13 +105,6 @@ def specs():
     return out
 
 
-def windows():
-    cut = bmesh.new()
-    for spec in specs():
-        cutter(cut, *spec)
-    return cut
-
-
 def roofs():
     bm = bmesh.new()
     hip(bm, -38, 38, BAR_Y0, BAR_Y1, EAVE, 3.6, 9.5)                                 # wings
@@ -144,7 +137,7 @@ def details():
 
 
 lib.configure('gedung-sate', recess=RECESS, center=(CENTER_X, 0))
-lib.run(solids, specs, roofs, details,
+lib.run(solids, specs, roofs, details, pilot_shadow=True,
         outline=[(-BAR_X, BAR_Y1), (BAR_X, BAR_Y1), (BAR_X, BAR_Y0), (STEM_X, BAR_Y0), (STEM_X, STEM_Y0),
                  (-STEM_X, STEM_Y0), (-STEM_X, BAR_Y0), (-BAR_X, BAR_Y0)],
         views={   # name: (bearing, pitch, distance in metres, target)

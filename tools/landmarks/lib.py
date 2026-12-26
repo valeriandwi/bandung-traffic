@@ -23,8 +23,6 @@ FAST = '--fast' in argv            # fewer samples, for iterating on the shape
 NOBAKE = '--no-bake' in argv       # flat colours only, no bake and no export
 SIZE = 1024
 FASCIA = 1.0                       # 0 while building the roof volumes used to find hidden faces
-NAME = 'landmark'                  # file name stem of the export
-RECESS = .4                        # how deep window openings go
 
 # Material slots, in order. The index is shared by the building, the roofs and the window cutters.
 PLASTER, STONE, ROOF, ROOF_DARK, GOLD, GLASS, REVEAL, PORCH_ROOF, SILL, LAWN, DOME = range(11)
@@ -36,22 +34,15 @@ CONSTANT = (GOLD, GLASS, REVEAL, SILL)   # flat colours: they share a few texels
 # Texel density per material relative to the walls: roofs are seen from far and are mostly flat.
 DENSITY = {PLASTER: 1.0, STONE: .6, ROOF: .42, ROOF_DARK: .5, PORCH_ROOF: .6}
 STRIP_V = .962                     # the atlas above this row holds the constant swatches and the shadow gradient
-CENTER = (0, 0)                    # the whole model is moved by this before the bake
 
 
-def configure(name, srgb=None, constant=None, density=None, recess=None, center=None):
+def configure(name, srgb=None, density=None, recess=.4, center=(0, 0)):
     """Called once by a landmark script before it builds anything."""
-    global NAME, SRGB, CONSTANT, DENSITY, RECESS, CENTER, COLORS
-    NAME = name
-    SRGB = {**SRGB, **(srgb or {})}
-    CONSTANT = constant or CONSTANT
+    global NAME, DENSITY, RECESS, CENTER, COLORS
+    NAME, RECESS, CENTER = name, recess, center
     DENSITY = density or DENSITY
-    RECESS = RECESS if recess is None else recess
-    CENTER = center or CENTER
-    COLORS = {k: tuple(((c / 255 + .055) / 1.055) ** 2.4 if c > 10 else c / 255 / 12.92 for c in v) for k, v in SRGB.items()}   # linear
-
-
-configure('landmark')
+    palette = {**SRGB, **(srgb or {})}
+    COLORS = {k: tuple(((c / 255 + .055) / 1.055) ** 2.4 if c > 10 else c / 255 / 12.92 for c in v) for k, v in palette.items()}   # linear
 
 # ---------------------------------------------------------------- geometry helpers
 class Shell:
@@ -87,6 +78,17 @@ def box(bm, x0, x1, y0, y1, z0, z1, mat=PLASTER):
         [p(x0, y0, z0), p(x0, y0, z1), p(x0, y1, z1), p(x0, y1, z0)],
     ):
         s.face(q, mat)
+
+
+def block(*bounds, mat=PLASTER):
+    """One solid for the masonry union."""
+    bm = bmesh.new()
+    box(bm, *bounds, mat=mat)
+    return bm
+
+
+def cornice(x0, x1, y0, y1, z, over=.3, height=.5):
+    return block(x0 - over, x1 + over, y0 - over, y1 + over, z, z + height)
 
 
 def hip(bm, x0, x1, y0, y1, z, rise, run, over=1.4, fascia=.4, mat=ROOF):
@@ -158,7 +160,6 @@ def bays(a, b, target=4.3):
     return [a + (i + .5) * (b - a) / n for i in range(n)]
 
 
-
 def windows(specs):
     cut = bmesh.new()
     for spec in specs:
@@ -167,7 +168,7 @@ def windows(specs):
 
 
 def apron(outline, gap=.6, reach=9.0):
-    """A flat strip around a footprint (corners clockwise seen from above) that carries the soft contact shadow."""
+    """A flat strip around a footprint (counterclockwise from above) that carries the soft contact shadow."""
     n = len(outline)
     inner, outer = [], []
     for i in range(n):
@@ -419,8 +420,7 @@ def unwrap(scene, body):
     print('ISLANDS', islands, 'TRIANGLES', tris)
 
 
-
-def run(solids, specs, roofs, details, outline, views, shadow=(.6, 9.0)):
+def run(solids, specs, roofs, details, outline, views, shadow=(.6, 9.0), pilot_shadow=False):
     """Build, unwrap, bake, export and preview one landmark. `outline` is its footprint for the contact shadow."""
     global MATS
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -438,9 +438,13 @@ def run(solids, specs, roofs, details, outline, views, shadow=(.6, 9.0)):
     shadow.data.uv_layers.new(name='UVMap')
     bm = bmesh.new(); bm.from_mesh(shadow.data)
     uv = bm.loops.layers.uv.verify()
-    for f in bm.faces:       # u: footprint edge (opaque) to rim (clear). v: the gradient rows of the strip
-        for l, u in zip(f.loops, (0, 0, 1, 1)):
-            l[uv].uv = (.02 + .96 * u, .975)
+    # Preserve the pilot's full-width gradient and loop order for byte-identical rebuilds.
+    # New footprints use vertex order because flipping a face also reverses its loops.
+    shadow_span = .96 if pilot_shadow else .02
+    for f in bm.faces:
+        for i, l in enumerate(f.loops):
+            outer = (i if pilot_shadow else l.vert.index % 4) >= 2
+            l[uv].uv = (.02 + shadow_span * outer, .975)
     bm.to_mesh(shadow.data); bm.free()
 
     for ob in (body, shadow):
@@ -449,15 +453,13 @@ def run(solids, specs, roofs, details, outline, views, shadow=(.6, 9.0)):
     bpy.ops.object.transform_apply(location=True)
     if not NOBAKE:
         bake(scene, body, atlas)
-        finish_atlas(atlas)
+        finish_atlas(atlas, shadow_span)
         export(body, shadow, atlas)
         if ATLAS_PNG:
             atlas.filepath_raw, atlas.file_format = ATLAS_PNG, 'PNG'
             atlas.save()
     if PREVIEW:
         preview(scene, body, shadow, atlas, views)
-
-
 
 
 def bake(scene, body, atlas):
@@ -495,7 +497,7 @@ def srgb(lin):
     return np.where(lin <= .0031308, lin * 12.92, 1.055 * lin ** (1 / 2.4) - .055)
 
 
-def finish_atlas(atlas):
+def finish_atlas(atlas, shadow_span):
     """Paint the flat swatches and the shadow gradient into the strip at the top."""
     px = np.empty(SIZE * SIZE * 4, dtype=np.float32)
     atlas.pixels.foreach_get(px)
@@ -509,7 +511,8 @@ def finish_atlas(atlas):
     xs = np.linspace(0, 1, SIZE)
     row0 = int(.975 * SIZE) - 3
     a[row0:row0 + 6, :, :3] = (.03, .035, .04)
-    a[row0:row0 + 6, :, 3] = ((1 - np.clip((xs - .02) / .96, 0, 1)) ** 2.2) * .55
+    # A short gradient keeps mipmaps from sampling adjacent swatches across a narrow shadow.
+    a[row0:row0 + 6, :, 3] = ((1 - np.clip((xs - .02) / shadow_span, 0, 1)) ** 2.2) * .55
     atlas.pixels.foreach_set(a.reshape(-1))
     atlas.update()
 
@@ -572,4 +575,3 @@ def preview(scene, body, shadow, atlas, views):
         cam.rotation_euler = d.to_track_quat('-Z', 'Y').to_euler()
         scene.render.filepath = os.path.join(PREVIEW, f'{name}.png')
         bpy.ops.render.render(write_still=True)
-
