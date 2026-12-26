@@ -99,7 +99,7 @@ def details():
     return bm
 
 
-lib.configure('gedung-merdeka', srgb={PLASTER: (220, 217, 208), STONE: (100, 98, 94)})
+lib.configure('gedung-merdeka', srgb={PLASTER: (220, 217, 208), STONE: (100, 98, 94), FLAT_ROOF: (138, 135, 129)})
 lib.run(solids, specs, roofs, details,
         outline=[(-25, -24), (-5, -26), (-4, -29), (12, -29), (13, -26), (51, -25),
                  (60, -23), (67, -16), (70, -7), (70, 35), (37.5, 35), (37.5, 3), (49, 3),

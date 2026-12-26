@@ -25,7 +25,7 @@ SIZE = 1024
 FASCIA = 1.0                       # 0 while building the roof volumes used to find hidden faces
 
 # Material slots, in order. The index is shared by the building, the roofs and the window cutters.
-PLASTER, STONE, ROOF, ROOF_DARK, GOLD, GLASS, REVEAL, PORCH_ROOF, SILL, LAWN, DOME = range(11)
+PLASTER, STONE, ROOF, ROOF_DARK, GOLD, GLASS, REVEAL, PORCH_ROOF, SILL, LAWN, DOME, FLAT_ROOF = range(12)
 # Muted, about 70 % of the saturation of the real colours. Nothing near the road colours (green, orange, red).
 SRGB = {PLASTER: (200, 193, 178), STONE: (130, 124, 115), ROOF: (128, 89, 66), ROOF_DARK: (38, 35, 36),
         GOLD: (160, 142, 96), GLASS: (44, 54, 64), REVEAL: (96, 92, 85), PORCH_ROOF: (104, 74, 62), SILL: (190, 183, 168),
@@ -253,7 +253,7 @@ def shade_nodes(mat, image, idx):
     mul = t.nodes.new('ShaderNodeMath'); mul.operation = 'MULTIPLY'
     t.links.new(ramp.outputs['Result'], mul.inputs[0]); t.links.new(foot.outputs['Result'], mul.inputs[1])
     mix = t.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'; mix.blend_type = 'MULTIPLY'
-    mix.inputs['Factor'].default_value = 1
+    mix.inputs['Factor'].default_value = 0 if idx == FLAT_ROOF else 1  # plain roofs take only the baked light
     mix.inputs[6].default_value = (*COLORS[idx], 1)
     grey = t.nodes.new('ShaderNodeCombineXYZ')
     for k in range(3):
@@ -361,6 +361,10 @@ def build_mass(solids, specs, roofs, details):
     bm = bmesh.new(); bm.from_mesh(body.data)
     bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(.5), verts=bm.verts, edges=bm.edges, delimit={'MATERIAL'})
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.z < -.9], context='FACES')   # undersides, never seen
+    if FLAT_ROOF in COLORS:
+        for f in bm.faces:
+            if f.material_index == PLASTER and f.normal.z > .99:
+                f.material_index = FLAT_ROOF
     bm.to_mesh(body.data); bm.free()
     cut = mesh_object(windows(specs()), 'cut')
     recalc(cut)

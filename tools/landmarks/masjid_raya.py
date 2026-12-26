@@ -95,7 +95,7 @@ def details():
     return bm
 
 
-lib.configure('masjid-raya', srgb={PLASTER: (217, 208, 188), DOME: (155, 156, 150),
+lib.configure('masjid-raya', srgb={PLASTER: (217, 208, 188), FLAT_ROOF: (217, 208, 188), DOME: (155, 156, 150),
                                   STONE: (151, 136, 112), ROOF_DARK: (58, 61, 62)},
               density={PLASTER: 1, STONE: .7, DOME: 1.1, LAWN: .5}, recess=.8)
 lib.run(solids, specs, roofs, details,
