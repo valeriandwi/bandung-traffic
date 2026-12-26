@@ -115,15 +115,23 @@ class AllFeeds(unittest.TestCase):
         try:asyncio.run(scenario())
         finally:pool.workers.shutdown()
     def test_ring_visits_every_feed_once_per_pass(self):
-        visits=[];lock=threading.Lock();offline={3,17,250}
+        visits={};turn={};lock=threading.Lock();offline={3,17,250}
         def frames(i,mode,model,wanted):
-            with lock:visits.append(i)
-            if i in offline:raise ValueError('Offline test stream')
-            yield .001
+            # The pool resumes the same stream on the next pass.
+            while wanted():
+                with lock:visits.setdefault(turn[i],[]).append(i)
+                if i in offline:raise ValueError('Offline test stream')
+                yield .001
         env={**vars(t),'rotating':True,'active':lambda:True,'segments':frames,'state':{},'assignments':{}}
         pool=live.CameraPool(env,4)
         pool.turn_seconds=0
-        healthy=set(t.direct_ids)-offline
+        # Tag the assignment before the four workers can start out of order.
+        take=pool.rotation.take
+        def record(ready):
+            i=take(ready)
+            if i is not None:turn[i]=pool.rotation.passes
+            return i
+        pool.rotation.take=record
         async def scenario():
             top=asyncio.create_task(pool.run())
             for n in range(600):
@@ -135,13 +143,9 @@ class AllFeeds(unittest.TestCase):
         try:asyncio.run(scenario())
         finally:pool.workers.shutdown()
         self.assertGreaterEqual(pool.rotation.passes,3)
-        n=len(healthy)
-        first,second=visits[:n+3],visits[n+3:]
-        self.assertEqual(set(first)-offline,healthy)
-        self.assertEqual(len([i for i in first if i not in offline]),n)
-        self.assertEqual(sorted(i for i in first if i in offline),sorted(offline))
-        self.assertTrue(healthy<=set(second[:n+3]))
-        self.assertIn(68,visits)
+        # The first failure earns a retry in pass two. Pass three drains any pending visits.
+        for p in range(2):
+            self.assertCountEqual(visits[p],t.direct_ids)
     def test_offline_feeds_rest_by_passes(self):
         clock=[0.]
         r=live.Rotation(range(6),clock=lambda:clock[0])
