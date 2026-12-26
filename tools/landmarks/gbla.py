@@ -74,7 +74,7 @@ def solids():
 
 def details():
     bm = bmesh.new()
-    # Raked columns behind the open ends, up to the roof edge, and floor bands between them.
+    # Raked columns behind the open ends, up to the roof edge.
     for t, cut in SECTIONS:
         if cut is END and t % 180 not in (41.5, 138.5):
             bar(bm, oval(t, 109, 142, 5), oval(t, 105, 137, 25), .75, SILL)
@@ -83,7 +83,7 @@ def details():
         k = SIDE.index((64, 115, 40.3, 8))
         inner, back = oval(t, *cut[k]), oval(t, *BOWL[0])
         tip = [q + (p-q)*.42 for p, q in zip(inner, back)]
-        bar(bm, oval(t, 92, 123.7, 23.5), (*tip[:2], tip[2]), .55, SILL)
+        bar(bm, oval(t, 92, 123.7, 23.5), tip, .55, SILL)
     # Leaning masts and wavy screens around the southern end only. Fewer, thicker bars than the real lattice, which would flicker.
     prev = None
     for i in range(27):

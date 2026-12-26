@@ -20,7 +20,7 @@ const Landmarks=(()=>{
    model:'pasupati.709da489.glb',modelHeight:1.45},
   {key:'trans-studio',name:'Trans Studio Bandung',area:'Jl. Gatot Subroto',at:[107.63654,-6.92512],angle:10,bearing:125,zoom:16.68,frame:[218,120,178],
    model:'trans-studio.7d6452b3.glb',modelHeight:1.45},
-  {key:'gbla',name:'Stadion Gelora Bandung Lautan Api',area:'Gedebage',at:[107.712048,-6.957583],angle:0,bearing:-35,zoom:17.1,frame:[256,170,170],
+  {key:'gbla',name:'Stadion Gelora Bandung Lautan Api',area:'Gedebage',at:[107.712048,-6.957583],angle:0,bearing:-25,zoom:17.1,frame:[256,170,170],
    model:'gbla.d14ff94b.glb',modelHeight:1.45}
  ];
  // The map draws buildings, and these simple models, this many times their real height.
@@ -242,7 +242,7 @@ const Landmarks=(()=>{
    const bowl=[[98,128,27],[66,107,14],[64,105,10.8],[53,96,5.3],[53,96,.6],[45.5,87,.6,3],[34.8,53.2,.6,60]];
    const side=[[114.4,151,0,4.6],[114.4,151,5.3,4.6],[113.2,150,9,3.8],[110,148,16,3.4],[98,138,31,3.2],[82,126,38.5,3.5],[64,115,42,8],[64,115,40.5,8],...bowl];
    const end=[[113.5,152.2,0,2.8],[113.5,152.2,5.3,2.8],[104,136,5.3],[104,136,24],[110,143,26],[108,141,31.2],[80,115,38],[80,115,36.5],...bowl];
-   const podium=[stone,stone,slate];
+   const podium=[sand,sand,slate];
    const colors=[white,white,white,white,white,white,trim,slate,seat,trim,sand,stone,sand,track];
    const half=[13,27,34.6,41.5],arc=[41.5,50,56.8,68,79,90];
    const sections=[0,180].flatMap(o=>[
