@@ -726,8 +726,12 @@ PUBLIC_FILES=frozenset("""
     cameras.json road-links.json places.json manrope.woff2 manrope-license.txt
     maplibre-gl.css maplibre-gl.js maplibre-license.txt leaflet.css leaflet.js
     leaflet-license.txt leaflet.markercluster.js MarkerCluster.css cluster-license.txt
-    hls.light.min.js hls-license.txt
+    hls.light.min.js hls-license.txt landmark3d.js three-license.txt
 """.split())
+# Detailed landmark models and the three.js build carry a content hash in their name, so a new version is a new name.
+# Their files are found in the site folder: a new model needs its file and nothing here.
+HASHED=re.compile(r'^[a-z0-9-]+(?:\.min)?\.[0-9a-f]{8}\.(?:glb|js)$')
+PUBLIC_FILES|={p.name for p in WEB.iterdir() if HASHED.match(p.name)}
 
 # The map page is at /atlas. Until the commute page exists, / shows the map too.
 PAGES={'/':'atlas.html','/atlas':'atlas.html'}
@@ -759,7 +763,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.command=='GET' and name in PUBLIC_FILES and (WEB/name).is_file()
     def host_allowed(self):
         return self.headers.get('Host') in ('127.0.0.1:8765','localhost:8765')
-    def send(self,obj=b'',mime='application/json',code=200,extra=()):
+    def send(self,obj=b'',mime='application/json',code=200,extra=(),cache='no-store'):
         if not isinstance(obj,bytes):obj=json.dumps(obj).encode()
         self.send_response(code)
         if self.headers.get('Origin') in ORIGINS:
@@ -768,7 +772,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Headers','Content-Type')
             self.send_header('Access-Control-Allow-Private-Network','true')
         self.send_header('Content-Type',mime)
-        self.send_header('Cache-Control','no-store')
+        self.send_header('Cache-Control',cache)
         for name,value in extra:self.send_header(name,value)
         self.send_header('Content-Length',str(len(obj)))
         self.end_headers()
@@ -785,7 +789,9 @@ class Handler(BaseHTTPRequestHandler):
             return relay.serve(path,self.send)
         if self.static(path):
             name=PAGES.get(path) or path.lstrip('/')
-            return self.send((WEB/name).read_bytes(),mimetypes.guess_type(name)[0] or 'application/octet-stream')
+            mime='model/gltf-binary' if name.endswith('.glb') else mimetypes.guess_type(name)[0] or 'application/octet-stream'
+            # Only a name with a content hash may be kept: it can never change. Everything else is fetched fresh.
+            return self.send((WEB/name).read_bytes(),mime,cache='public, max-age=31536000, immutable' if HASHED.match(name) else 'no-store')
         self.send(code=404)
     def do_GET(self):
         global heartbeat

@@ -45,3 +45,6 @@ atlas-learning/
 
 # Local advertisement export
 /Bandung-Traffic-Atlas.mp4
+
+# three.js bundle build (tools/three)
+/tools/three/node_modules/

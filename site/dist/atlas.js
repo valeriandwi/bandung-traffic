@@ -122,6 +122,14 @@ function initMap(){
  ready=true;$('#notice').hidden=true;map.on('move',scheduleTags);scheduleTags();
  setupRoads();
  map.addLayer(Landmarks.layer());
+ map.addLayer(Landmark3D.layer(sites,()=>view3));
+ // MapLibre drops every custom layer when the WebGL context is lost (a phone tab in the background): put the landmarks back.
+ const putBack=()=>{
+  if(!map.isStyleLoaded())return map.once('idle',putBack);
+  if(!map.getLayer('landmarks'))map.addLayer(Landmarks.layer());
+  if(!map.getLayer('landmark-detail'))map.addLayer(Landmark3D.layer(sites,()=>view3))
+ };
+ map.getCanvas().addEventListener('webglcontextrestored',putBack);
  $('#landmarkOpen').disabled=false;
  // Use the existing city tiles, even where no camera has measured traffic.
  map.addLayer({id:'street-names',type:'symbol',source:'city','source-layer':'transportation_name',minzoom:12,
@@ -154,6 +162,9 @@ function initMap(){
  if(f.length>1&&map.getZoom()<16.7){map.easeTo({center:e.lngLat,zoom:Math.min(18,map.getZoom()+2),offset:pad()});return}
  const ids=f.map(a=>a.properties.i);choose(ids[(ids.indexOf(id)+1)%ids.length])
  });
+ // Pointing at a landmark lights its name label; no outline is drawn on the model.
+ map.on('mousemove',e=>{const p=siteAt(e.point);placeLabels.forEach((b,i)=>b.classList.toggle('hot',sites[i]===p))});
+ map.on('mouseout',()=>placeLabels.forEach(b=>b.classList.remove('hot')));
  tip=new maplibregl.Popup({closeButton:false,closeOnClick:false,offset:15});
  let hoverLayer;
  for(const layer of ['markers','offline-markers']){
