@@ -15,7 +15,9 @@ const Landmarks=(()=>{
   {key:'monju',name:'Monumen Perjuangan',area:'Dipati Ukur',at:[107.61854,-6.89344],angle:0,bearing:19,zoom:18.42,frame:[185,169,133],
    model:'monju.2784276a.glb',modelHeight:1.45},
   {key:'flame',name:'Bandung Lautan Api',area:'Tegalega',at:[107.60492,-6.93385],angle:0,bearing:-31,zoom:18.46,frame:[82,355,65],
-   model:'lautan-api.6574fd07.glb',modelHeight:1.45}
+   model:'lautan-api.6574fd07.glb',modelHeight:1.45},
+  {key:'pasupati',name:'Jembatan Pasupati',area:'Cikapundung',at:[107.60646,-6.89921],angle:-29,bearing:165,zoom:17.46,frame:[231,165,60],
+   model:'pasupati.7d993c6a.glb',modelHeight:1.45}
  ];
  // The map draws buildings, and these simple models, this many times their real height.
  const tau=2*Math.PI,rad=Math.PI/180,heightScale=1.45;
@@ -183,10 +185,19 @@ const Landmarks=(()=>{
     round(3.7*x,3.7*y,2,36,4+k%3*1.8,gold,.03,8,-x+1,-y)
    }
    round(0,0,3,32,14,0xffdc57,.04,9,1,0)
+  }else if(place.key==='pasupati'){
+   // Keep the carriageways open over the ground-level traffic.
+   round(-21,0,4,0,53,ivory,2.8,8);
+   for(const y of [-15,0,15])block(.5,y,169,1.5,16,2,stone);
+   for(const x of [-76,84])block(x,0,4,6,0,16,slate);
+   const stay=(x,z)=>join(rectangle(0,18,1.5,1.6).map(([u,v])=>[x,u,v]),
+                          rectangle(0,z,1.5,1.6).map(([u,v])=>[-21,u,v]),trim);
+   for(let i=0;i<5;i++)stay(-54-7*i,34+3.8*i);
+   for(let i=0;i<9;i++)stay(-3+10*i,36+1.65*i)
   }
   return new Float32Array(out)
  }
- // All six buildings share a static buffer. Each local origin is transformed in
+ // All landmarks share a static buffer. Each local origin is transformed in
  // double precision before uploading, so small details stay stable when zoomed in.
  function layer(){
   return {id:'landmarks',type:'custom',renderingMode:'3d',

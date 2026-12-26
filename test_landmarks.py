@@ -13,7 +13,7 @@ class LandmarkTests(unittest.TestCase):
         subprocess.run(["node", "-e", """
             const assert = require('node:assert/strict');
             const {places, mesh} = require('./landmarks.js');
-            assert.equal(new Set(places.map(p=>p.key)).size, 6);
+            assert.equal(new Set(places.map(p=>p.key)).size, 7);
             let triangles = 0;
             for (const place of places) {
                 const [lng, lat] = place.at;
