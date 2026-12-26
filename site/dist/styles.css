@@ -92,7 +92,7 @@ aside{top:var(--gap);bottom:var(--gap);right:var(--gap);width:var(--panel);paddi
 .mapTag.held:not(.selected,:hover,:focus-visible){background:#111417e8;border-color:#ffffff29}
 .mapTag.held :is(b,.tagDot){opacity:.85}
 #previousReading{margin:10px 0;padding:10px 12px;line-height:1.5;border-left:2px solid #919da9;color:#d3d6db;font-size:.85rem}
-.historyRoad{filter:blur(1.2px)}.panelClose{position:sticky;top:0;float:right;margin:-6px -8px 0 8px;width:30px;height:30px;border-radius:50%;font-size:1.3rem;line-height:1;color:var(--m);background:#ffffff10;z-index:2}.panelClose:is(:hover,:focus-visible){color:white;background:#ffffff24}body.panelClosed .nav{right:var(--gap)}body.panelClosed .maplibregl-ctrl-bottom-right,body.panelClosed .leaflet-bottom.leaflet-right{right:var(--gap)!important}.heldKey i{width:12px;height:12px;margin:2px;border-radius:50%;background:#58e1af;opacity:.5;border:2px solid #08090a}.offlineKey{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:.84rem;color:#c0c5cc}.offlineKey img{width:16px;height:16px}
+.historyRoad{filter:blur(1.2px)}.panelClose{position:sticky;top:0;float:right;margin:-14px -14px 0 8px;width:44px;height:44px;border-radius:50%;font-size:1.3rem;line-height:1;color:var(--m);background:#ffffff10;z-index:2}.panelClose:is(:hover,:focus-visible){color:white;background:#ffffff24}body.panelClosed .nav{right:var(--gap)}body.panelClosed .maplibregl-ctrl-bottom-right,body.panelClosed .leaflet-bottom.leaflet-right{right:var(--gap)!important}.heldKey i{width:12px;height:12px;margin:2px;border-radius:50%;background:#58e1af;opacity:.5;border:2px solid #08090a}.offlineKey{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:.84rem;color:#c0c5cc}.offlineKey img{width:16px;height:16px}
 
 #volumeKey i{width:20px;height:0;border-top:3px dashed #c0c5cc;border-radius:0;background:none}
 
@@ -139,13 +139,13 @@ header .circle{width:30px;height:30px}header .circle.wide{width:auto;padding:0 1
 #capacity{font-size:.81rem;line-height:1.4;color:#c7cccf;margin:6px 0 0}
 #networkStats button{padding:0;border:0;font:inherit;text-align:left;color:inherit;background:none;white-space:normal}
 #networkStats button:is(:hover,:focus-visible){color:var(--y);text-decoration:underline;text-underline-offset:3px}
-#overviewHint,#backToReadings{font-size:.84rem;color:var(--m);line-height:1.5}
-#backToReadings{padding:0;margin:0 0 8px;color:var(--y)}
-#readings{margin-top:8px}
-#readings button{display:flex;align-items:center;text-align:left;width:100%;gap:12px;padding:12px 2px;border-radius:0;border-top:1px solid var(--border)}
-#readings button span{flex:1;font-size:.91rem;white-space:normal}
-#readings small{display:block;margin-top:3px;color:var(--m);font-weight:400}
-#readings b{color:var(--tone);font-size:.85rem;white-space:nowrap}
+#overviewHint,#backToReadings,#backToLandmark{font-size:.84rem;color:var(--m);line-height:1.5}
+#backToReadings,#backToLandmark{padding:0;margin:0 14px 8px 0;color:var(--y)}#backToLandmark{min-height:44px;white-space:normal;text-align:left}
+#readings,#nearby{margin-top:8px}
+#readings button,#nearby button{display:flex;align-items:center;text-align:left;width:100%;gap:12px;padding:12px 2px;border-radius:0;border-top:1px solid var(--border)}
+#readings button span,#nearby button span{flex:1;font-size:.91rem;white-space:normal}
+#readings small,#nearby small{display:block;margin-top:3px;color:var(--m);font-weight:400}
+#readings b,#nearby b{color:var(--tone);font-size:.85rem;white-space:nowrap}
 #networkStats button:disabled{cursor:default;text-decoration:none}
 
 /* Language switch, shared by both pages. */
@@ -183,3 +183,12 @@ header .circle{width:30px;height:30px}header .circle.wide{width:auto;padding:0 1
 @media(max-width:350px){
  .brand svg{display:none}
 }
+
+/* The landmark panel takes the place of the dashboard and the open camera, which return when it closes. */
+body.siteOpen :is(#network,#overview,#cameraDetail){display:none}
+#landmarkCard{display:none}body.siteOpen #landmarkCard{display:block}
+#siteName{font-size:1.4rem;line-height:1.2;letter-spacing:-.6px;margin:5px 0 2px;color:var(--y);outline:none}
+#siteArea,#siteHint{color:var(--m);font-size:.84rem;line-height:1.5}#siteHint{margin:12px 0 0}
+#nearby [data-state=held] b{opacity:.7}
+/* On a phone the panel sits under the map. The legend goes, so the panel starts right below the landmark. */
+@media(max-width:760px){body.siteOpen .key{display:none}}

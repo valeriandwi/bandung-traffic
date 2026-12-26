@@ -46,3 +46,54 @@ class LandmarkTests(unittest.TestCase):
             assert.equal(count(2,true),1);
             assert.equal(count(2,false),0);
         """], cwd=DIST, check=True)
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is not installed")
+class NearestCameraTests(unittest.TestCase):
+    def run_node(self, body):
+        subprocess.run(["node", "-e", "const assert=require('node:assert/strict');"
+                        "const L=require('./landmarks.js');const sate=L.places[0];" + body],
+                       cwd=DIST, check=True)
+
+    def test_six_nearest_come_nearest_first_without_hidden_or_position_less_cameras(self):
+        self.run_node("""
+            const [lng, lat] = sate.at;
+            // 0.001 degrees of latitude is about 111 m. Eight cameras, shuffled, plus the ones to leave out.
+            const at = (k, extra={}) => ({lat: String(lat + k*0.001), lng: String(lng), ...extra});
+            const cams = [at(5), at(-2), at(8), at(1), at(-7), at(3), at(0.5), at(-4),
+                          at(0.1, {skip: true}), at(0.2, {lat: '', lng: ''}), at(0.3, {lat: null, lng: null}), {}];
+            const got = L.nearest(sate, cams);
+            assert.deepEqual(got.map(r => r.i), [6, 3, 1, 5, 7, 0]);
+            assert(got.every((r, k) => k === 0 || got[k-1].m <= r.m));
+            assert(Math.abs(got[3].m - 333.6) < 1, got[3].m);
+            assert.deepEqual(L.nearest(sate, cams.slice(0, 2)).map(r => r.i), [1, 0]);
+            assert.deepEqual(L.nearest(sate, []), []);
+        """)
+
+    def test_longitude_distance_shrinks_with_latitude(self):
+        self.run_node("""
+            const [lng, lat] = sate.at;
+            const [r] = L.nearest(sate, [{lat: String(lat), lng: String(lng + 0.001)}]);
+            assert(Math.abs(r.m - 110.4) < 1, r.m);
+        """)
+
+    def test_distance_uses_metres_under_a_kilometre_and_the_language_decimal(self):
+        self.run_node("""
+            const out = m => [L.distance(m, 'id'), L.distance(m, 'en')];
+            assert.deepEqual(out(0), ['0 m', '0 m']);
+            assert.deepEqual(out(344), ['340 m', '340 m']);
+            assert.deepEqual(out(345), ['350 m', '350 m']);
+            assert.deepEqual(out(994), ['990 m', '990 m']);
+            assert.deepEqual(out(996), ['1,0 km', '1.0 km']);
+            assert.deepEqual(out(1249), ['1,2 km', '1.2 km']);
+            assert.deepEqual(out(12345), ['12,3 km', '12.3 km']);
+        """)
+
+    def test_row_state_never_shows_an_old_reading_as_current(self):
+        self.run_node("""
+            assert.equal(L.rowState(true, {held: false}), 'unavailable');
+            assert.equal(L.rowState(true, null), 'unavailable');
+            assert.equal(L.rowState(false, null), 'none');
+            assert.equal(L.rowState(false, {held: true}), 'held');
+            assert.equal(L.rowState(false, {held: false}), 'current');
+        """)

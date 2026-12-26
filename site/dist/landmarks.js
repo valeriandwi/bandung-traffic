@@ -249,6 +249,19 @@ const Landmarks=(()=>{
    }
   }
  }
- return {places,mesh,layer}
+ // The cameras closest to a landmark, nearest first, in straight-line metres. Hidden and position-less cameras are left out.
+ function nearest(place,cams,n=6){
+  const [lng0,lat0]=place.at,k=Math.cos(lat0*rad);
+  return cams.flatMap((c,i)=>{
+   const lng=Number(c.lng),lat=Number(c.lat);
+   return c.skip||!lng||!lat?[]:[{i,m:Math.hypot((lng-lng0)*k,lat-lat0)*111320}]
+  }).sort((a,b)=>a.m-b.m).slice(0,n)
+ }
+ // Metres to the nearest 10 under 1 km, otherwise kilometres with one decimal in the language's own format.
+ const distance=(m,lang)=>Math.round(m/10)*10<1000?Math.round(m/10)*10+' m'
+  :(m/1000).toLocaleString(lang,{minimumFractionDigits:1,maximumFractionDigits:1})+' km';
+ // `condition` is the map's reading of a camera: null when there is none, or it is older than the map shows.
+ const rowState=(offline,condition)=>offline?'unavailable':!condition?'none':condition.held?'held':'current';
+ return {places,mesh,layer,nearest,distance,rowState}
 })();
 if(typeof module!=='undefined')module.exports=Landmarks;

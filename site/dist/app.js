@@ -15,14 +15,15 @@ function syncPlayer(){
  if(!panelOpen()||$('#cameraDetail').hidden||document.hidden||!cams[id])Player.stop();
  else Player.watch(id,cams[id]);
 }
-function setPanel(open){
+function setPanel(open,keepPlayer){
  $('aside').hidden=!open;hide('#openPanel',open);
  document.body.classList.toggle('panelClosed',!open);
- syncPlayer();scheduleTags();
+ if(!keepPlayer)syncPlayer();
+ scheduleTags();
 }
-$('#closePanel').onclick=()=>{setPanel(false);if(mobile())window.scrollTo(0,0)};
+$('#closePanel').onclick=()=>{closeSite(true);setPanel(false);if(mobile())window.scrollTo(0,0)};
 function overview(){
- hide('#overview',false);hide('#cameraDetail',true);
+ hide('#overview',false);hide('#cameraDetail',true);backTo=null;
  setPanel(true);$('aside').scrollTop=0;
 }
 $('#backToReadings').onclick=overview;
@@ -188,9 +189,10 @@ document.querySelectorAll('[data-directory]').forEach(b=>b.onclick=()=>{
 });
 $('#save').onclick=()=>{if(saved.has(id))saved.delete(id);else saved.add(id);localStorage.setItem('atlas-favorites',JSON.stringify([...saved]));render()};
 
-function choose(i){
+// `from` is the landmark whose list the camera was picked from, so the camera can lead back to it.
+function choose(i,from){
  if(!cams[i])return;
- id=Number(i);dropdown(false);$('#query').value='';
+ id=Number(i);dropdown(false);$('#query').value='';backTo=from||null;closeSite();
  hide('#overview',true);hide('#cameraDetail',false);
  render();setPanel(true);refreshMap();center(id);
  $('aside').scrollTop=0;
@@ -225,7 +227,8 @@ function render(){
  hide('#heldKey',!shown.some(faded));
  text('#coverage',tr('coverage',{n:shown.filter(i=>trafficAt(i).usable).length}));
  text('#samplePeriod',tr('period'));
- showRoads();
+ showRoads();refreshSite();
+ hide('#backToLandmark',!backTo);if(backTo)text('#backToLandmark','‹ '+backTo.name);
 }
 async function call(path){
  const r=await fetch(path,{signal:AbortSignal.timeout(6000)});
