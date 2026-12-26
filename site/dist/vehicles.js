@@ -244,7 +244,7 @@ const Vehicles=(()=>{
  // Camera links can share a street. Keep one stream on each side, preserving opposite lanes.
  function laneSpace(unit){
   const cells=new Map(),cell=unit*2;
-  return (x,y,fx,fy,length)=>{
+  return (x,y,fx,fy,length,widthUnit=unit)=>{
    const ix=Math.floor(x/cell),iy=Math.floor(y/cell);
    const key=(a,b)=>a*1000000+b;
    for(let i=ix-1;i<=ix+1;i++)for(let j=iy-1;j<=iy+1;j++){
@@ -252,7 +252,7 @@ const Vehicles=(()=>{
     if(!group)continue;
     for(const v of group){
      const dx=x-v.x,dy=y-v.y;
-     if(Math.abs(dx*fy-dy*fx)<unit*.56&&Math.abs(dx*fx+dy*fy)<unit*((length+v.length)/2+.14))return false
+     if(Math.abs(dx*fy-dy*fx)<widthUnit*.56&&Math.abs(dx*fx+dy*fy)<unit*((length+v.length)/2+.14))return false
     }
    }
    const k=key(ix,iy);
@@ -274,6 +274,17 @@ const Vehicles=(()=>{
  const ROADS=['motorway','trunk','primary','secondary','tertiary'];
  const CACHE='atlas-network-v1';
  const mx=lng=>(lng+180)/360,my=lat=>.5-Math.log(Math.tan(Math.PI/4+lat*Math.PI/360))/(2*Math.PI);
+ // Pasupati's carriageway centres are only 5 m from the median. At 5 m per car
+ // even a bus and its lane offset occupy less than 3.4 m on either side.
+ const bridge=Landmarks.places.find(p=>p.key==='pasupati'),angle=bridge.angle*Math.PI/180;
+ const bx=mx(bridge.at[0]),by=my(bridge.at[1]),cos=Math.cos(angle),sin=Math.sin(angle);
+ function bridgeUnit(x,y,fx,fy,unit,metre){
+  const dx=(x-bx)/metre,dy=(y-by)/metre;
+  if(Math.abs(dy*cos-dx*sin)>20||Math.abs(fx*cos+fy*sin)<.98)return unit;
+  // Half the span plus half a bus. Grow gradually outside so its nose clears the rails.
+  const beyond=Math.max(0,Math.abs(dx*cos+dy*sin)-90);
+  return Math.min(unit,(5+beyond*.65)*metre)
+ }
  const budget=()=>matchMedia('(max-width:760px)').matches?1800:5000;
  const saved=localStorage.getItem('atlas-vehicles');
  let on=saved?saved==='on':!matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -381,7 +392,7 @@ const Vehicles=(()=>{
  void main(){
    vec2 forward=pose.zw;
    vec2 offset=vertex.x*forward+vertex.y*vec2(-forward.y,forward.x);
-   gl_Position=projection*vec4(pose.xy+offset*scale,vertex.z*scale,1.);
+   gl_Position=projection*vec4(pose.xy+offset*scale,vertex.z*scale*length(forward),1.);
    tint=vec4(color*fade,fade);
  }`;
  const FS=`#version 300 es
@@ -460,14 +471,17 @@ const Vehicles=(()=>{
      const e=v.end?l.eb:l.ea;
      if(!stay[e.i])continue;
      const a=v.bearing*Math.PI/180,fx=Math.sin(a),fy=-Math.cos(a);
-     const x=mx(v.lng)+fy*unit*.35,y=my(v.lat)-fx*unit*.35;
-     if(!inView(T,x-cx,y-cy)||!place(x-cx,y-cy,fx,fy,SIZE[v.kind][0]))continue;
+     const px=mx(v.lng),py=my(v.lat);
+     const size=zoom>=13.5?bridgeUnit(px,py,fx,fy,unit,metre):unit;
+     const x=px+fy*size*.35,y=py-fx*size*.35;
+     if(!inView(T,x-cx,y-cy)||!place(x-cx,y-cy,fx,fy,SIZE[v.kind][0],size))continue;
      const batch=this.batches[v.kind];
      if(batch.used===batch.data.length){
       const next=new Float32Array(batch.data.length*2);next.set(batch.data);batch.data=next
      }
      const data=batch.data,o=batch.used;
-     data[o]=x-cx;data[o+1]=y-cy;data[o+2]=fx;data[o+3]=fy;
+     const ratio=size/unit;
+     data[o]=x-cx;data[o+1]=y-cy;data[o+2]=fx*ratio;data[o+3]=fy*ratio;
      data[o+4]=e.guess?.42:e.held?.55:1;batch.used+=5;
      drawn.push([x,y,v.kind,l,v.end])
     }

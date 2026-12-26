@@ -34,6 +34,31 @@ class LandmarkTests(unittest.TestCase):
             assert(triangles < 20000);
         """], cwd=DIST, check=True)
 
+    def test_pasupati_is_grounded_and_keeps_both_carriageways_open(self):
+        subprocess.run(["node", "-e", """
+            const assert = require('node:assert/strict');
+            const {places, mesh} = require('./landmarks.js');
+            const bridge = places.find(p=>p.key==='pasupati');
+            const data = mesh({...bridge, angle:0}); // along, across, up in metres
+            const edges = new Map(), grounded = new Set();
+            assert(Math.abs(Math.max(...data.filter((_,i)=>i%6===2))-35.29)<.01);
+            for (let i=0; i<data.length; i+=18) {
+                const points = [0,6,12].map(j=>data.slice(i+j,i+j+3));
+                // Check whole triangles, including beams spanning both lanes.
+                assert(points.every(([,y])=>Math.abs(y)<=1.5) ||
+                       [-1,1].some(side=>points.every(([,y,z])=>side*y>=15 && z<=1.21)));
+                const keys = points.map(p=>p.join(','));
+                for (const [k,p] of points.entries()) {
+                    if (p[2]===0) grounded.add(keys[k]);
+                    if (!edges.has(keys[k])) edges.set(keys[k],new Set());
+                    for (const key of keys) edges.get(keys[k]).add(key);
+                }
+            }
+            // Follow shared vertices from ground through the pylon and stays.
+            for (const key of grounded) for (const next of edges.get(key)) grounded.add(next);
+            assert.equal(grounded.size,edges.size);
+        """], cwd=DIST, check=True)
+
     def test_camera_hover_can_show_details_over_landmark(self):
         subprocess.run(["node", "-e", """
             const assert = require('node:assert/strict');
