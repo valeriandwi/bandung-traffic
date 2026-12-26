@@ -1,0 +1,230 @@
+"""The detailed 3D landmark models: limits read from the real GLB files, when a model shows, what happens when
+it is missing, and how the new files are served. The map itself is checked in a browser, not here."""
+import hashlib, http.client, json, re, shutil, struct, subprocess, threading, unittest, zlib
+from pathlib import Path
+
+import traffic
+
+DIST = Path(__file__).resolve().parent / 'site' / 'dist'
+MODEL = re.compile(r"model:'([^']+)'")
+KB = 1000
+LIMITS = dict(bytes=400 * KB, triangles=40000, texture=1024, textures=1, three_gzip=200 * KB)
+
+
+def glb(path):
+    """The JSON part and the binary part of a .glb."""
+    data = Path(path).read_bytes()
+    magic, version, length = struct.unpack('<4sII', data[:12])
+    assert magic == b'glTF' and length == len(data)
+    (n, kind), pos, out = struct.unpack('<I4s', data[12:20]), 20, {}
+    while True:
+        out[kind] = data[pos:pos + n]
+        pos += n
+        if pos >= len(data):
+            break
+        n, kind = struct.unpack('<I4s', data[pos:pos + 8]); pos += 8
+    return json.loads(out[b'JSON']), out.get(b'BIN\0', b'')
+
+
+def webp_size(blob):
+    """Width and height from the header of a WebP file, whichever of its three layouts it uses."""
+    assert blob[:4] == b'RIFF' and blob[8:12] == b'WEBP'
+    kind = blob[12:16]
+    if kind == b'VP8X':
+        return 1 + int.from_bytes(blob[24:27], 'little'), 1 + int.from_bytes(blob[27:30], 'little')
+    if kind == b'VP8L':
+        bits = int.from_bytes(blob[21:25], 'little')
+        return 1 + (bits & 0x3FFF), 1 + (bits >> 14 & 0x3FFF)
+    assert kind == b'VP8 '
+    w, h = struct.unpack('<HH', blob[26:30])
+    return w & 0x3FFF, h & 0x3FFF
+
+
+def models():
+    return sorted(MODEL.findall((DIST / 'landmarks.js').read_text()))
+
+
+class ModelFiles(unittest.TestCase):
+    def test_every_landmark_model_exists_and_its_name_carries_its_hash(self):
+        self.assertTrue(models())
+        for name in models():
+            with self.subTest(name=name):
+                path = DIST / name
+                self.assertTrue(path.is_file(), 'a landmark points at a model that is not in site/dist')
+                self.assertEqual(re.fullmatch(r'[a-z0-9-]+\.([0-9a-f]{8})\.glb', name).group(1),
+                                 hashlib.sha256(path.read_bytes()).hexdigest()[:8])
+
+    def test_every_model_is_within_the_limits(self):
+        for name in models():
+            with self.subTest(name=name):
+                size = (DIST / name).stat().st_size
+                self.assertLessEqual(size, LIMITS['bytes'])
+                doc, binary = glb(DIST / name)
+                triangles = 0
+                for mesh in doc['meshes']:
+                    for prim in mesh['primitives']:
+                        self.assertIn(prim.get('mode', 4), (4,), 'only triangle lists')
+                        triangles += doc['accessors'][prim['indices']]['count'] // 3
+                self.assertLessEqual(triangles, LIMITS['triangles'])
+                self.assertEqual(len(doc['images']), LIMITS['textures'])
+                source = lambda t: t.get('source', t.get('extensions', {}).get('EXT_texture_webp', {}).get('source'))
+                self.assertEqual({source(t) for t in doc['textures']}, {0}, 'every texture is the one image')
+                image = doc['images'][0]
+                self.assertEqual(image['mimeType'], 'image/webp')
+                view = doc['bufferViews'][image['bufferView']]
+                blob = binary[view['byteOffset']:view['byteOffset'] + view['byteLength']]
+                self.assertLessEqual(max(webp_size(blob)), LIMITS['texture'])
+
+    def test_meshopt_only_no_draco_and_no_ktx2(self):
+        for name in models():
+            with self.subTest(name=name):
+                doc, _ = glb(DIST / name)
+                used = set(doc.get('extensionsUsed', []))
+                self.assertIn('EXT_meshopt_compression', used)
+                self.assertFalse({e for e in used if 'draco' in e.lower() or 'ktx' in e.lower()})
+
+    def test_model_heights_are_one_number_in_the_landmark_entry(self):
+        out = subprocess.run(['node', '-e', """
+            const L = require('./landmarks.js');
+            console.log(JSON.stringify(L.places.filter(p => p.model).map(p => [p.model, p.modelHeight])));
+        """], cwd=DIST, capture_output=True, text=True, check=True).stdout
+        for name, height in json.loads(out):
+            self.assertIsInstance(height, (int, float))
+            self.assertTrue(.5 <= height <= 2, name)
+
+
+class ThreeBundle(unittest.TestCase):
+    def test_one_minified_file_within_the_size_target_with_its_licence(self):
+        files = [p for p in DIST.iterdir() if re.fullmatch(r'three\.min\.[0-9a-f]{8}\.js', p.name)]
+        self.assertEqual(len(files), 1, 'exactly one three.js build is kept')
+        data = files[0].read_bytes()
+        self.assertEqual(re.fullmatch(r'three\.min\.([0-9a-f]{8})\.js', files[0].name).group(1),
+                         hashlib.sha256(data).hexdigest()[:8])
+        self.assertLessEqual(len(zlib.compress(data, 9)), LIMITS['three_gzip'])
+        self.assertIn('MIT', (DIST / 'three-license.txt').read_text())
+
+    def test_the_loader_imports_the_file_that_exists_and_nothing_loads_it_up_front(self):
+        loader = (DIST / 'landmark3d.js').read_text()
+        named = re.search(r"THREE='(three\.min\.[0-9a-f]{8}\.js)'", loader).group(1)
+        self.assertTrue((DIST / named).is_file())
+        self.assertNotRegex(loader, r'^\s*import\b', 'a static import would load three.js with the page')
+        html = (DIST / 'atlas.html').read_text()
+        self.assertNotRegex(html, r'three\.min|\.glb')
+        self.assertLess(html.index('landmarks.js'), html.index('landmark3d.js'))
+        self.assertLess(html.index('landmark3d.js'), html.index('atlas.js'))
+        self.assertLess(len(loader.encode()), 12 * KB, 'the loader is the only part of this on the first page')
+
+
+@unittest.skipUnless(shutil.which('node'), 'Node is not installed')
+class WhenItShows(unittest.TestCase):
+    def run_node(self, body):
+        subprocess.run(['node', '-e', "const assert=require('node:assert/strict');"
+                        "const D=require('./landmark3d.js');" + body], cwd=DIST, check=True)
+
+    def test_only_in_3d_from_zoom_16_when_near_on_a_capable_phone(self):
+        self.run_node("""
+            const ok = {view3: true, flat: false, zoom: 16, near: true, weak: false, saveData: false, failed: false};
+            assert.equal(D.wanted(ok), true);
+            assert.equal(D.wanted({...ok, zoom: 17.65}), true);
+            // the map opens in 3D at 15.4: 3D being on is not enough
+            assert.equal(D.wanted({...ok, zoom: 15.4}), false);
+            assert.equal(D.wanted({...ok, zoom: 15.999}), false);
+            assert.equal(D.wanted({...ok, view3: false}), false);
+            assert.equal(D.wanted({...ok, flat: true}), false);
+            assert.equal(D.wanted({...ok, near: false}), false);
+            assert.equal(D.wanted({...ok, weak: true}), false);
+            assert.equal(D.wanted({...ok, saveData: true}), false);
+            assert.equal(D.wanted({...ok, failed: true}), false);
+            assert.equal(D.MIN_ZOOM, 16);
+        """)
+
+    def test_at_most_two_models_are_kept_and_the_oldest_are_dropped(self):
+        self.run_node("""
+            assert.deepEqual(D.evict(['a']), []);
+            assert.deepEqual(D.evict(['a', 'b']), []);
+            assert.deepEqual(D.evict(['a', 'b', 'c']), ['a']);
+            assert.deepEqual(D.evict(['a', 'b', 'c', 'd']), ['a', 'b']);
+            assert.equal(D.KEEP, 2);
+        """)
+
+    def test_a_model_that_cannot_load_leaves_the_simple_one_and_is_not_retried(self):
+        # In Node there is no WebGL, so loading fails at once: the same path as a missing or broken file.
+        self.run_node("""
+            let warned = 0, attached = [];
+            console.warn = () => { warned++; };
+            global.maplibregl = {MercatorCoordinate: {fromLngLat: ([x, y]) => ({x, y, meterInMercatorCoordinateUnits: () => 1e-8})}};
+            global.matchMedia = () => ({matches: false});
+            const place = {key: 'x', at: [107.6, -6.9], angle: 0, model: 'missing.00000000.glb', modelHeight: 1.45};
+            const canvas = {clientWidth: 800, clientHeight: 600};
+            const map = {getCanvas: () => canvas, project: () => ({x: 400, y: 300}), getZoom: () => 17,
+                         on: (n, f) => attached.push(f), off() {}, triggerRepaint() {}};
+            const layer = D.layer([place], () => true);
+            layer.onAdd(map, {});
+            setTimeout(() => {
+                assert.equal(place.covered, null, 'the simple model must stay');
+                assert.equal(warned, 1);
+                attached.forEach(f => f());              // the map moves again
+                setTimeout(() => { assert.equal(warned, 1, 'no retry on every move'); }, 50);
+            }, 200);
+        """)
+
+
+class Serving(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = traffic.ThreadingHTTPServer(('127.0.0.1', 0), traffic.Handler)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown(); cls.server.server_close()
+
+    def get(self, path):
+        c = http.client.HTTPConnection('127.0.0.1', self.server.server_address[1], timeout=5)
+        c.request('GET', path, headers={'Host': '127.0.0.1:8765'})
+        r = c.getresponse(); body = r.read(); headers = dict(r.getheaders()); c.close()
+        return r.status, headers, body
+
+    def hashed(self):
+        return sorted(p.name for p in DIST.iterdir() if traffic.HASHED.match(p.name))
+
+    def test_hashed_files_are_public_with_the_right_type_and_a_long_cache(self):
+        names = self.hashed()
+        self.assertTrue(any(n.endswith('.glb') for n in names) and any(n.startswith('three.min.') for n in names))
+        for name in names:
+            with self.subTest(name=name):
+                self.assertIn(name, traffic.PUBLIC_FILES)
+                status, headers, body = self.get('/' + name)
+                self.assertEqual(status, 200)
+                self.assertEqual(body, (DIST / name).read_bytes())
+                self.assertEqual(headers['Cache-Control'], 'public, max-age=31536000, immutable')
+                self.assertEqual(headers['Content-Type'], 'model/gltf-binary' if name.endswith('.glb') else 'text/javascript')
+
+    def test_every_other_file_is_still_never_cached(self):
+        others = sorted(n for n in traffic.PUBLIC_FILES if not traffic.HASHED.match(n) and (DIST / n).is_file())
+        self.assertIn('landmark3d.js', others)
+        for name in others + ['atlas']:
+            with self.subTest(name=name):
+                status, headers, _ = self.get('/' + name)
+                self.assertEqual(status, 200)
+                self.assertEqual(headers['Cache-Control'], 'no-store')
+        self.assertEqual(self.get('/status')[1]['Cache-Control'], 'no-store')
+        self.assertEqual(self.get('/nothing.html')[1]['Cache-Control'], 'no-store')
+
+    def test_a_hashed_name_with_no_file_is_not_found_and_not_cached(self):
+        for path in ('/gedung-sate.deadbeef.glb', '/three.min.deadbeef.js', '/../traffic.py', '/gedung-sate.glb'):
+            with self.subTest(path=path):
+                status, headers, _ = self.get(path)
+                self.assertEqual(status, 404)
+                self.assertEqual(headers['Cache-Control'], 'no-store')
+
+    def test_hash_rule_matches_only_names_that_carry_a_hash(self):
+        for name in ('gedung-sate.0fd4f62c.glb', 'three.min.55002b58.js', 'masjid-raya.abcdef12.glb'):
+            self.assertTrue(traffic.HASHED.match(name), name)
+        for name in ('atlas.js', 'landmark3d.js', 'hls.light.min.js', 'gedung-sate.glb', 'x.ABCDEF12.glb',
+                     'x.0123456.glb', 'x.0123456789.glb', 'cameras.json', 'a.00000000.json'):
+            self.assertFalse(traffic.HASHED.match(name), name)
+
+
+if __name__ == '__main__':
+    unittest.main()

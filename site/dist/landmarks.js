@@ -4,14 +4,16 @@
 const Landmarks=(()=>{
  // Framing in CSS pixels at the preset zoom and pitch: half width, rise, foreground.
  const places=[
-  {key:'sate',name:'Gedung Sate',area:'Gasibu',at:[107.61878,-6.90250],angle:-1,bearing:157,zoom:17.65,frame:[175,150,88]},
+  {key:'sate',name:'Gedung Sate',area:'Gasibu',at:[107.61878,-6.90250],angle:-1,bearing:157,zoom:17.65,frame:[175,150,88],
+   model:'gedung-sate.2029f4aa.glb',modelHeight:1.45},
   {key:'mosque',name:'Masjid Raya Bandung',area:'Alun-Alun',at:[107.60629,-6.92187],angle:21,bearing:-47,zoom:17.32,frame:[145,278,87]},
   {key:'merdeka',name:'Gedung Merdeka',area:'Asia Afrika',at:[107.60912,-6.92107],angle:7,bearing:-19,zoom:18.08,frame:[225,116,130]},
   {key:'cathedral',name:'Katedral Santo Petrus',area:'Jl. Merdeka',at:[107.61068,-6.91484],angle:5,bearing:63,zoom:18.25,frame:[128,233,80]},
   {key:'monju',name:'Monumen Perjuangan',area:'Dipati Ukur',at:[107.61854,-6.89344],angle:0,bearing:19,zoom:18.02,frame:[150,157,112]},
   {key:'flame',name:'Bandung Lautan Api',area:'Tegalega',at:[107.60492,-6.93385],angle:0,bearing:-31,zoom:18.32,frame:[82,275,67]}
  ];
- const tau=2*Math.PI,rad=Math.PI/180;
+ // The map draws buildings, and these simple models, this many times their real height.
+ const tau=2*Math.PI,rad=Math.PI/180,heightScale=1.45;
  const ivory=0xfff1d6,stone=0xd0bea1,trim=0xfffcf0,glass=0x29394a,slate=0x525c69,
        roof=0xb95132,gold=0xffc750,tile=0x793a2a,teal=0x29958d;
  function mesh(place){
@@ -212,7 +214,7 @@ const Landmarks=(()=>{
     let start=0;
     this.parts=places.map((p,i)=>{
      const origin=maplibregl.MercatorCoordinate.fromLngLat(p.at);
-     const part={origin,scale:origin.meterInMercatorCoordinateUnits(),first:start/6,count:shapes[i].length/6};
+     const part={place:p,origin,scale:origin.meterInMercatorCoordinateUnits(),first:start/6,count:shapes[i].length/6};
      data.set(shapes[i],start);start+=shapes[i].length;
      return part
     });
@@ -230,14 +232,16 @@ const Landmarks=(()=>{
     if(!this.vao||this.map.getZoom()<13.5)return;
     const m=args.defaultProjectionData.mainMatrix,t=this.transform;
     let drawing=false;
-    for(const {origin,scale,first,count} of this.parts){
+    for(const {place,origin,scale,first,count} of this.parts){
+     // A detailed model fully faded in replaces this one.
+     if(place.covered?.())continue;
      for(let j=0;j<4;j++)t[12+j]=m[j]*origin.x+m[4+j]*origin.y+m[12+j];
      if(t[15]<=0||Math.abs(t[12])>t[15]*1.6||Math.abs(t[13])>t[15]*2)continue;
      if(!drawing){
       gl.useProgram(this.program);gl.bindVertexArray(this.vao);drawing=true
      }
      // Match the city's vertical exaggeration.
-     for(let j=0;j<12;j++)t[j]=m[j]*scale*(j>=8?1.45:1);
+     for(let j=0;j<12;j++)t[j]=m[j]*scale*(j>=8?heightScale:1);
      gl.uniformMatrix4fv(this.matrix,false,t);
      gl.drawArrays(gl.TRIANGLES,first,count)
     }

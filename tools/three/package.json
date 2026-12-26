@@ -1,0 +1,8 @@
+{
+  "name": "bandung-three-bundle",
+  "private": true,
+  "description": "Builds site/dist/three-gl.<hash>.js. See README.md here.",
+  "scripts": {"build": "node build.mjs"},
+  "dependencies": {"three": "0.188.0"},
+  "devDependencies": {"esbuild": "0.28.2"}
+}

@@ -171,7 +171,7 @@ header .circle{width:30px;height:30px}header .circle.wide{width:auto;padding:0 1
 #landmarkTags{position:absolute;top:0;left:0;pointer-events:none;overflow:hidden;z-index:2}
 #landmarkTags button{position:absolute;top:0;left:0;height:30px;display:flex;justify-content:center;align-items:center;gap:7px;pointer-events:auto;color:#ffe270;border:1px solid #fbd77380;background:#191711f5;border-radius:18px;padding:0 8px;white-space:nowrap;box-shadow:0 3px 12px #0008;font:750 13px Manrope,system-ui,sans-serif}
 #landmarkTags button::before{content:'';width:7px;height:7px;transform:rotate(45deg);background:currentColor}
-#landmarkTags button:is(:hover,:focus-visible){color:#101113;background:#ffe270}
+#landmarkTags button:is(:hover,:focus-visible,.hot){color:#101113;background:#ffe270}
 @media(max-width:940px){
  #landmarkOpen span{display:none}
  #landmarkOpen.circle{width:34px;padding:0}
