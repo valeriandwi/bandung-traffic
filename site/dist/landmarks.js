@@ -18,7 +18,7 @@ const Landmarks=(()=>{
    model:'lautan-api.6574fd07.glb',modelHeight:1.45},
   {key:'pasupati',name:'Jembatan Pasupati',area:'Cikapundung',at:[107.60646,-6.89921],angle:-29,bearing:165,zoom:17.46,frame:[231,165,60],
    model:'pasupati.7d993c6a.glb',modelHeight:1.45},
-  {key:'trans-studio',name:'Trans Studio Bandung',area:'Jl. Gatot Subroto',at:[107.63654,-6.92512],angle:10,bearing:41,zoom:16.68,frame:[218,165,162],
+  {key:'trans-studio',name:'Trans Studio Bandung',area:'Jl. Gatot Subroto',at:[107.63654,-6.92512],angle:10,bearing:125,zoom:16.68,frame:[218,120,178],
    model:'trans-studio.a85bddd2.glb',modelHeight:1.45}
  ];
  // The map draws buildings, and these simple models, this many times their real height.
