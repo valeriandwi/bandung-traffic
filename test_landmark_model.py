@@ -118,8 +118,9 @@ class ThreeBundle(unittest.TestCase):
 @unittest.skipUnless(shutil.which('node'), 'Node is not installed')
 class WhenItShows(unittest.TestCase):
     def run_node(self, body):
-        subprocess.run(['node', '-e', "const assert=require('node:assert/strict');"
-                        "const D=require('./landmark3d.js');" + body], cwd=DIST, check=True)
+        done = subprocess.run(['node', '-e', "const assert=require('node:assert/strict');"
+                               "const D=require('./landmark3d.js');" + body], cwd=DIST, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr[-1500:])
 
     def test_only_in_3d_from_zoom_16_when_near_on_a_capable_phone(self):
         self.run_node("""
@@ -138,13 +139,104 @@ class WhenItShows(unittest.TestCase):
             assert.equal(D.MIN_ZOOM, 16);
         """)
 
-    def test_at_most_two_models_are_kept_and_the_oldest_are_dropped(self):
+    def test_of_the_wanted_ones_only_the_nearest_two_may_show(self):
         self.run_node("""
-            assert.deepEqual(D.evict(['a']), []);
-            assert.deepEqual(D.evict(['a', 'b']), []);
-            assert.deepEqual(D.evict(['a', 'b', 'c']), ['a']);
-            assert.deepEqual(D.evict(['a', 'b', 'c', 'd']), ['a', 'b']);
+            const at = (id, d) => ({id, d});
+            assert.deepEqual(D.nearest([at('a', 5)]), ['a']);
+            assert.deepEqual(D.nearest([at('a', 5), at('b', 1), at('c', 3)]), ['b', 'c']);
             assert.equal(D.KEEP, 2);
+        """)
+
+    # A fake three.js and a map with four wanted landmarks, to drive the real layer without WebGL.
+    FAKE = """
+        const meshes = [];
+        let loads = 0, freed = 0;
+        const gate = {pending: []};                      // loads wait here when the test wants to finish them by hand
+        class Scene { constructor() { this.children = []; } add(m) { this.children.push(m); }
+                      remove(m) { this.children = this.children.filter(c => c !== m); } }
+        const fake = async () => ({
+            WebGLRenderer: class { constructor() { this.capabilities = {getMaxAnisotropy: () => 1}; }
+                setPixelRatio() {} resetState() {} setViewport() {} render() {} dispose() {} },
+            Scene, Camera: class {}, MeshoptDecoder: {},
+            MeshBasicMaterial: class { constructor(o) { Object.assign(this, o); } dispose() {} },
+            GLTFLoader: class { setMeshoptDecoder() { return this; }
+                async loadAsync() {
+                    loads++;
+                    if (gate.hold) await new Promise(r => gate.pending.push(r));
+                    const mesh = {isMesh: true, userData: {}, material: {name: '', map: {dispose() {}}, dispose() {}},
+                        geometry: {dispose() { freed++; this.disposed = true; }}, matrixWorld: {clone() { return {}; }}};
+                    meshes.push(mesh);
+                    return {scene: {updateMatrixWorld() {}, traverse(f) { f(mesh); }}};
+                } },
+        });
+        console.warn = (...a) => { console.error('WARN', ...a); };
+        global.maplibregl = {MercatorCoordinate: {fromLngLat: ([x, y]) => ({x, y, meterInMercatorCoordinateUnits: () => 1e-8})}};
+        global.matchMedia = () => ({matches: false});
+        const names = ['merdeka', 'mosque', 'cathedral', 'sate'];
+        // pixel position of each landmark on screen, moved by the test
+        const px = {merdeka: [300, 300], mosque: [420, 300], cathedral: [380, 380], sate: [500, 300]};
+        const places = names.map(k => ({key: k, at: [px[k][0], 0], angle: 0, model: k + '.00000000.glb', modelHeight: 1}));
+        let move = [];
+        const map = {getCanvas: () => ({clientWidth: 800, clientHeight: 600}), getZoom: () => 16.5,
+            project: ([x]) => ({x, y: px[names.find(k => px[k][0] === x)][1]}),
+            on: (n, f) => move.push(f), off() {}, triggerRepaint() {}};
+        const layer = D.layer(places, () => true, fake);
+        layer.onAdd(map, {});
+        const pan = (to) => { names.forEach(k => { px[k] = to[k]; places[names.indexOf(k)].at = [to[k][0], 0]; }); move.forEach(f => f()); };
+        const settle = (ms = 40) => new Promise(r => setTimeout(r, ms));
+        const sceneOf = () => layer.scene ? layer.scene.children.length : null;
+    """
+
+    def test_four_wanted_landmarks_load_two_and_never_loop(self):
+        self.run_node(self.FAKE + """
+            (async () => {
+                await settle();
+                assert.equal(loads, 2, 'only the two nearest the centre (mosque, cathedral) may load');
+                const first = loads;
+                for (let i = 0; i < 20; i++) { move.forEach(f => f()); await settle(5); }
+                assert.equal(loads, first, 'moving around with nothing changed must not load or free again');
+                assert.equal(freed, 0);
+                // pan so that the other two are nearer
+                pan({merdeka: [400, 300], mosque: [900, 300], cathedral: [800, 300], sate: [405, 310]});
+                await settle();
+                assert.equal(loads, 4, 'the two new ones load and the two old ones are freed');
+                assert.equal(freed, 2);
+                for (let i = 0; i < 20; i++) { move.forEach(f => f()); await settle(5); }
+                assert.equal(loads, 4, 'no endless load, decode and free loop');
+            })().then(() => process.exit(0), e => { console.error(e); process.exit(1); });
+        """)
+
+    def test_a_freed_model_leaves_the_scene(self):
+        self.run_node(self.FAKE + """
+            let scene;
+            const f2 = async () => { const t = await fake(); const S = t.Scene; t.Scene = class extends S { constructor() { super(); scene = this; } }; return t; };
+            const l2 = D.layer(places, () => true, f2);
+            l2.onAdd(map, {});
+            (async () => {
+                await settle();
+                assert.equal(scene.children.length, 2);
+                pan({merdeka: [400, 300], mosque: [900, 300], cathedral: [800, 300], sate: [405, 310]});
+                await settle();
+                assert.equal(scene.children.length, 2, 'the freed meshes must be taken out of the scene');
+                assert.ok(scene.children.every(m => !m.geometry.disposed));
+            })().then(() => process.exit(0), e => { console.error(e); process.exit(1); });
+        """)
+
+    def test_a_load_that_ends_after_its_landmark_left_the_nearest_is_dropped(self):
+        self.run_node(self.FAKE + """
+            gate.hold = true;
+            (async () => {
+                await settle();
+                assert.equal(loads, 2);                  // two loads under way, none finished
+                pan({merdeka: [400, 300], mosque: [900, 300], cathedral: [800, 300], sate: [405, 310]});
+                await settle();
+                assert.equal(loads, 2, 'a third load waits: at most two are held');
+                gate.hold = false;
+                gate.pending.splice(0).forEach(r => r());   // the two old loads finish
+                await settle();
+                assert.equal(freed, 2, 'models nobody may show are freed when they arrive');
+                assert.equal(loads, 4, 'the waiting ones then load');
+            })().then(() => process.exit(0), e => { console.error(e); process.exit(1); });
         """)
 
     def test_a_model_that_cannot_load_leaves_the_simple_one_and_is_not_retried(self):

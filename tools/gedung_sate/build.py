@@ -28,8 +28,8 @@ FASCIA = 1.0                       # 0 while building the roof volumes used to f
 # Material slots, in order. The index is shared by the building, the roofs and the window cutters.
 PLASTER, STONE, ROOF, ROOF_DARK, GOLD, GLASS, REVEAL, PORCH_ROOF, SILL = range(9)
 # Muted, about 70 % of the saturation of the real colours. Nothing near the road colours (red, yellow, green).
-_srgb = {PLASTER: (200, 193, 178), STONE: (130, 124, 115), ROOF: (62, 52, 48), ROOF_DARK: (38, 35, 36),
-         GOLD: (160, 142, 96), GLASS: (44, 54, 64), REVEAL: (96, 92, 85), PORCH_ROOF: (82, 62, 55), SILL: (190, 183, 168)}
+_srgb = {PLASTER: (200, 193, 178), STONE: (130, 124, 115), ROOF: (128, 89, 66), ROOF_DARK: (38, 35, 36),
+         GOLD: (160, 142, 96), GLASS: (44, 54, 64), REVEAL: (96, 92, 85), PORCH_ROOF: (104, 74, 62), SILL: (190, 183, 168)}
 COLORS = {k: tuple(((c / 255 + .055) / 1.055) ** 2.4 if c > 10 else c / 255 / 12.92 for c in v) for k, v in _srgb.items()}   # linear
 CONSTANT = (GOLD, GLASS, REVEAL, SILL)   # flat colours: they share a few texels instead of taking atlas space
 # Texel density per material relative to the walls: roofs are seen from far and are mostly flat.
@@ -255,8 +255,6 @@ def roofs():
     hip(bm, -8, 8, BAR_Y1 - .5, 24.8, 5.8, 1.5, 2.4, over=.9, mat=PORCH_ROOF)       # porch
     for s in (-1, 1):                                                                # low skirt roofs over the wings' ground floor
         hip(bm, *sorted((s * 18.2, s * 37.4)), BAR_Y1 - .1, BAR_Y1 + .1, 6.3, .6, 2.0, over=1.9, fascia=.3, mat=PORCH_ROOF)
-    for z, hw, rise in ((12.9, 3.0, 1.7), (15.3, 2.4, 1.8)):                         # niche tiers
-        hip(bm, -hw, hw, BAR_Y1 - .2, BAR_Y1 + 1.0, z, rise, 1.8, over=.6, fascia=.3, mat=ROOF_DARK)
     # tower: three dark hipped roofs, each on a dark neck, then the spire
     hip(bm, -5.6, 5.6, TY - 5.6, TY + 5.6, LANT, 2.0, 4.0, over=1.9, fascia=.5, mat=ROOF_DARK)
     box(bm, -2.8, 2.8, TY - 2.8, TY + 2.8, LANT + 1.9, LANT + 3.0, ROOF_DARK)
@@ -267,7 +265,7 @@ def roofs():
 
 
 def details():
-    """The spire with its six ornaments, and the white finials."""
+    """The spire with its six ornaments."""
     bm = bmesh.new()
     z0 = LANT + 7.1
     cone(bm, 0, TY, z0 - .1, .75, .45, 1.0, GOLD, 8)
@@ -275,12 +273,6 @@ def details():
     for i in range(6):                                              # the six ornaments of the "sate"
         ball(bm, 0, TY, z0 + 1.5 + i * 1.0, .6 - .06 * i, GOLD, 8, 5)
     cone(bm, 0, TY, z0 + 7.7, .14, .02, 1.6, GOLD, 6)
-    for x in (-8.5, 8.5):                                           # tower parapet finials
-        for y in (TY - 8.5, TY + 8.5):
-            ball(bm, x, y, SHAFT + 1.9, .55, SILL, 8, 4)
-    for s in (-1, 1):
-        for x in (s * 38.4, s * (BAR_X - .4)):
-            ball(bm, x, BAR_Y1 + .1, PAV + .5, .5, SILL, 8, 4)
     return bm
 
 

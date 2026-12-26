@@ -123,6 +123,13 @@ function initMap(){
  setupRoads();
  map.addLayer(Landmarks.layer());
  map.addLayer(Landmark3D.layer(sites,()=>view3));
+ // MapLibre drops every custom layer when the WebGL context is lost (a phone tab in the background): put the landmarks back.
+ const putBack=()=>{
+  if(!map.isStyleLoaded())return map.once('idle',putBack);
+  if(!map.getLayer('landmarks'))map.addLayer(Landmarks.layer());
+  if(!map.getLayer('landmark-detail'))map.addLayer(Landmark3D.layer(sites,()=>view3))
+ };
+ map.getCanvas().addEventListener('webglcontextrestored',putBack);
  $('#landmarkOpen').disabled=false;
  // Use the existing city tiles, even where no camera has measured traffic.
  map.addLayer({id:'street-names',type:'symbol',source:'city','source-layer':'transportation_name',minzoom:12,

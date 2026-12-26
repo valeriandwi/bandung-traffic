@@ -5,7 +5,7 @@ const Landmarks=(()=>{
  // Framing in CSS pixels at the preset zoom and pitch: half width, rise, foreground.
  const places=[
   {key:'sate',name:'Gedung Sate',area:'Gasibu',at:[107.61878,-6.90250],angle:-1,bearing:157,zoom:17.65,frame:[175,150,88],
-   model:'gedung-sate.2029f4aa.glb',modelHeight:1.45},
+   model:'gedung-sate.812c087c.glb',modelHeight:1.45},
   {key:'mosque',name:'Masjid Raya Bandung',area:'Alun-Alun',at:[107.60629,-6.92187],angle:21,bearing:-47,zoom:17.32,frame:[145,278,87]},
   {key:'merdeka',name:'Gedung Merdeka',area:'Asia Afrika',at:[107.60912,-6.92107],angle:7,bearing:-19,zoom:18.08,frame:[225,116,130]},
   {key:'cathedral',name:'Katedral Santo Petrus',area:'Jl. Merdeka',at:[107.61068,-6.91484],angle:5,bearing:63,zoom:18.25,frame:[128,233,80]},

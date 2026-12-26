@@ -8,12 +8,12 @@ const Landmark3D=(()=>{
  const weak=()=>navigator.deviceMemory<=2;
  const saver=()=>!!navigator.connection?.saveData;
  const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
- // Keep the most recently used `KEEP` models; the rest are returned so their GPU memory can be freed.
- function evict(list,keep=KEEP){return list.length>keep?list.slice(0,list.length-keep):[]}
+ // Of the wanted landmarks, only the `keep` nearest the view centre may load or show. `d` is the distance to the centre.
+ const nearest=(items,keep=KEEP)=>items.slice().sort((a,b)=>a.d-b.d).slice(0,keep).map(x=>x.id);
  let lib;
- const library=()=>lib||(lib=import('./'+THREE).catch(e=>{lib=null;throw e}));
+ function library(){return lib||(lib=import('./'+THREE).catch(e=>{lib=null;throw e}))}
 
- function layer(places,is3d){
+ function layer(places,is3d,three=library){
   const entries=places.filter(p=>p.model).map(place=>({place,state:'idle',mix:0,root:null,parts:[],used:0}));
   const origin=e=>e.origin||(e.origin=maplibregl.MercatorCoordinate.fromLngLat(e.place.at));
   let map,gl,renderer,scene,camera,failedLib=false,last=0;
@@ -21,19 +21,26 @@ const Landmark3D=(()=>{
   const read=e=>{
    const w=map.getCanvas().clientWidth,h=map.getCanvas().clientHeight,p=map.project(e.place.at);
    return {view3:is3d(),zoom:map.getZoom(),near:p.x>-w/2&&p.x<w*1.5&&p.y>-h/2&&p.y<h*1.5,
-    weak:weak(),saveData:saver(),failed:failedLib||e.state==='failed'}
+    weak:weak(),saveData:saver(),failed:failedLib||e.state==='failed',d:Math.hypot(p.x-w/2,p.y-h/2)}
   };
-  const covered=e=>e.state==='ready'&&e.mix>=1&&wanted(read(e));
+  // The landmarks allowed to show now, nearest first.
+  const active=()=>{
+   const c=[];
+   for(const e of entries){const r=read(e);if(wanted(r))c.push({id:e,d:r.d})}
+   return nearest(c)
+  };
+  const covered=e=>e.state==='ready'&&e.mix>=1&&active().includes(e);
+  const held=()=>entries.filter(e=>e.root||e.state==='loading').length;
   function free(e){
    if(!e.root)return;
-   for(const {mesh} of e.parts){mesh.geometry.dispose();mesh.material.map?.dispose();mesh.material.dispose()}
+   for(const {mesh} of e.parts){scene.remove(mesh);mesh.geometry.dispose();mesh.material.map?.dispose();mesh.material.dispose()}
    e.root=null;e.parts=[];e.state='idle';e.mix=0;e.place.covered=null
   }
   async function load(e){
    e.state='loading';
    try{
     let t;
-    try{t=await library()}catch(err){failedLib=true;throw err}
+    try{t=await three()}catch(err){failedLib=true;throw err}
     if(!renderer){
      // Share the map's context. The viewport is set on every draw, so the canvas is never resized from here.
      renderer=new t.WebGLRenderer({canvas:map.getCanvas(),context:gl});
@@ -59,16 +66,22 @@ const Landmark3D=(()=>{
     }
     e.root=gltf.scene;e.state='ready';e.used=performance.now();
     e.place.covered=()=>covered(e);
-    // Free the oldest beyond the limit.
-    for(const old of evict(entries.filter(x=>x.root).sort((a,b)=>a.used-b.used)))free(old);
+    // The view moved on while this was loading: do not keep it.
+    if(!active().includes(e))free(e);
     map.triggerRepaint()
    }catch(err){
     console.warn('Detailed landmark not shown:',err);
     e.state='failed';e.place.covered=null;map.triggerRepaint()
    }
+   check()
   }
   function check(){
-   for(const e of entries)if(e.state==='idle'&&wanted(read(e)))load(e)
+   const act=active();
+   // Make room for the allowed ones by freeing the oldest that are not allowed. An allowed one is never freed.
+   const room=held()+act.filter(x=>x.state==='idle').length-KEEP;
+   const idle=entries.filter(x=>x.root&&!act.includes(x)).sort((a,b)=>a.used-b.used);
+   for(const old of idle.slice(0,Math.max(0,room)))free(old);
+   for(const e of act)if(e.state==='idle'&&held()<KEEP)load(e)
   }
   function draw(e,m,t){
    const o=origin(e),s=o.meterInMercatorCoordinateUnits(),a=e.place.angle*Math.PI/180,c=Math.cos(a)*s,n=Math.sin(a)*s,h=s*(e.place.modelHeight||1);
@@ -91,9 +104,10 @@ const Landmark3D=(()=>{
     if(!renderer)return;
     const now=performance.now(),dt=Math.min(100,now-last);last=now;
     let animating=false,drew=false;
+    const act=active();
     for(const e of entries){
      if(e.state!=='ready')continue;
-     const target=wanted(read(e))?1:0;
+     const target=act.includes(e)?1:0;
      if(e.mix!==target){
       e.mix=reduced()?target:target?Math.min(1,e.mix+dt/FADE):Math.max(0,e.mix-dt/FADE);
       animating=e.mix!==target
@@ -113,6 +127,6 @@ const Landmark3D=(()=>{
    onRemove(){map.off('move',check);for(const e of entries)free(e);renderer?.dispose();renderer=null}
   }
  }
- return {layer,wanted,evict,MIN_ZOOM,KEEP}
+ return {layer,wanted,nearest,MIN_ZOOM,KEEP}
 })();
 if(typeof module!=='undefined')module.exports=Landmark3D;
