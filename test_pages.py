@@ -73,7 +73,7 @@ class Routes(unittest.TestCase):
         self.assertLess(body.index('<script src="landmarks.js">'), body.index('<script src="atlas.js">'))
 
     def test_camera_link_opens_the_map(self):
-        # Until the commute page exists, / and the old camera link still show the map.
+        # Both / and /atlas show the map.
         self.assertEqual(self.get('/atlas?camera=5'), self.get('/atlas'))
         self.assertEqual(self.get('/?camera=5'), self.get('/atlas'))
 

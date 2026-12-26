@@ -13,7 +13,7 @@ class LandmarkTests(unittest.TestCase):
         subprocess.run(["node", "-e", """
             const assert = require('node:assert/strict');
             const {places, mesh} = require('./landmarks.js');
-            assert.equal(new Set(places.map(p=>p.key)).size, 6);
+            assert.equal(new Set(places.map(p=>p.key)).size, 8);
             let triangles = 0;
             for (const place of places) {
                 const [lng, lat] = place.at;
@@ -25,7 +25,7 @@ class LandmarkTests(unittest.TestCase):
                 let height = 0;
                 for (let i=0; i<data.length; i+=6) {
                     const [x,y,z,r,g,b] = data.subarray(i,i+6);
-                    assert(Math.hypot(x,y) < 120 && z >= 0);
+                    assert(Math.hypot(x,y) < (place.key === 'trans-studio' ? 215 : 120) && z >= 0);
                     assert([r,g,b].every(n=>n>=0 && n<=1));
                     height = Math.max(height,z);
                 }

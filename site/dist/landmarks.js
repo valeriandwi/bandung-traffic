@@ -15,7 +15,11 @@ const Landmarks=(()=>{
   {key:'monju',name:'Monumen Perjuangan',area:'Dipati Ukur',at:[107.61854,-6.89344],angle:0,bearing:19,zoom:18.42,frame:[185,169,133],
    model:'monju.2784276a.glb',modelHeight:1.45},
   {key:'flame',name:'Bandung Lautan Api',area:'Tegalega',at:[107.60492,-6.93385],angle:0,bearing:-31,zoom:18.46,frame:[82,355,65],
-   model:'lautan-api.6574fd07.glb',modelHeight:1.45}
+   model:'lautan-api.6574fd07.glb',modelHeight:1.45},
+  {key:'pasupati',name:'Jembatan Pasupati',area:'Cikapundung',at:[107.60646,-6.89921],angle:-29,bearing:165,zoom:17.46,frame:[231,165,60],
+   model:'pasupati.7d993c6a.glb',modelHeight:1.45},
+  {key:'trans-studio',name:'Trans Studio Bandung',area:'Jl. Gatot Subroto',at:[107.63654,-6.92512],angle:10,bearing:125,zoom:16.68,frame:[218,120,178],
+   model:'trans-studio.a85bddd2.glb',modelHeight:1.45}
  ];
  // The map draws buildings, and these simple models, this many times their real height.
  const tau=2*Math.PI,rad=Math.PI/180,heightScale=1.45;
@@ -183,10 +187,49 @@ const Landmarks=(()=>{
     round(3.7*x,3.7*y,2,36,4+k%3*1.8,gold,.03,8,-x+1,-y)
    }
    round(0,0,3,32,14,0xffdc57,.04,9,1,0)
+  }else if(place.key==='pasupati'){
+   // Keep the carriageways open over the ground-level traffic.
+   round(-21,0,4,0,53,ivory,2.8,8);
+   for(const y of [-15,0,15])block(.5,y,169,1.5,16,2,stone);
+   for(const x of [-76,84])block(x,0,4,6,0,16,slate);
+   const stay=(x,z)=>join(rectangle(0,18,1.5,1.6).map(([u,v])=>[x,u,v]),
+                          rectangle(0,z,1.5,1.6).map(([u,v])=>[-21,u,v]),trim);
+   for(let i=0;i<5;i++)stay(-54-7*i,34+3.8*i);
+   for(let i=0;i<9;i++)stay(-3+10*i,36+1.65*i)
+  }else if(place.key==='trans-studio'){
+   // The indoor park, mall, glass pyramid and coaster.
+   const park=[[-112,-171],[-97,-186],[70,-136],[70,-80],[-92,-80],[-112,-133]];
+   join(atHeight(park,0),atHeight(park,35),ivory);
+   block(-52,-48,80,116,0,34,stone);
+   block(23,-30,100,108,0,19,ivory);
+   block(16,44,114,68,0,19,stone);
+   const mall=[[-13,77],[71,77],[71,120],[66,192],[-18,192],[-39,166]];
+   join(atHeight(mall,0),atHeight(mall,19),ivory);
+   block(25,46,70,150,19,9,slate);
+   block(19,46,40,40,28,20,0x82bac8,.2,.2);
+   round(-33,26,15,0,32,glass);
+   round(-33,26,15.5,32,1,trim);
+   round(-32,147,25,10,1.5,trim);
+   block(-29,56,26,41,19,5,0x995d66,6,18);
+   round(-57,102,1.6,11,39,gold,1.6,8);
+   block(-51,46,2,76,11,2,gold);
+   block(-75,55,2,58,11,2,gold);
+   block(-57,64,2,76,11,2,gold);
+   for(const side of [-1,1]){
+    let prev;
+    for(let i=0;i<=10;i++){
+     const a=tau*i/20,c=Math.cos(a),s=side*Math.sin(a);
+     const x=side>0?-63+12*c:-66+9*c,y=(side>0?84:26)+14*s,z=12+(side>0?15:6)*s*s;
+     const row=rectangle(0,z,2.6,2.6).map(([u,v])=>[x+u*c,y+u*s,v]);
+     if(prev)join(prev,row,gold,false);
+     if(i%2===0)round(x,y,1,0,z,slate,1,6);
+     prev=row
+    }
+   }
   }
   return new Float32Array(out)
  }
- // All six buildings share a static buffer. Each local origin is transformed in
+ // All landmarks share a static buffer. Each local origin is transformed in
  // double precision before uploading, so small details stay stable when zoomed in.
  function layer(){
   return {id:'landmarks',type:'custom',renderingMode:'3d',
