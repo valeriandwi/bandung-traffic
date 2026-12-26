@@ -19,7 +19,7 @@ const Landmarks=(()=>{
   {key:'pasupati',name:'Jembatan Pasupati',area:'Cikapundung',at:[107.60646,-6.89921],angle:-29,bearing:165,zoom:17.46,frame:[231,165,60],
    model:'pasupati.7d993c6a.glb',modelHeight:1.45},
   {key:'trans-studio',name:'Trans Studio Bandung',area:'Jl. Gatot Subroto',at:[107.63654,-6.92512],angle:10,bearing:125,zoom:16.68,frame:[218,120,178],
-   model:'trans-studio.a85bddd2.glb',modelHeight:1.45}
+   model:'trans-studio.7d6452b3.glb',modelHeight:1.45}
  ];
  // The map draws buildings, and these simple models, this many times their real height.
  const tau=2*Math.PI,rad=Math.PI/180,heightScale=1.45;
@@ -211,17 +211,18 @@ const Landmarks=(()=>{
    round(-33,26,15.5,32,1,trim);
    round(-32,147,25,10,1.5,trim);
    block(-29,56,26,41,19,5,0x995d66,6,18);
-   round(-57,102,1.6,11,39,gold,1.6,8);
-   block(-51,46,2,76,11,2,gold);
-   block(-75,55,2,58,11,2,gold);
-   block(-57,64,2,76,11,2,gold);
+   const track=0xb6d4e6;
+   round(-57,102,1.6,11,39,track,1.6,8);
+   block(-51,46,2,76,11,2,track);
+   block(-75,55,2,58,11,2,track);
+   block(-57,64,2,76,11,2,track);
    for(const side of [-1,1]){
     let prev;
     for(let i=0;i<=10;i++){
      const a=tau*i/20,c=Math.cos(a),s=side*Math.sin(a);
      const x=side>0?-63+12*c:-66+9*c,y=(side>0?84:26)+14*s,z=12+(side>0?15:6)*s*s;
      const row=rectangle(0,z,2.6,2.6).map(([u,v])=>[x+u*c,y+u*s,v]);
-     if(prev)join(prev,row,gold,false);
+     if(prev)join(prev,row,track,false);
      if(i%2===0)round(x,y,1,0,z,slate,1,6);
      prev=row
     }
