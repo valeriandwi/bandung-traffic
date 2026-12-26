@@ -138,7 +138,12 @@ def cone(bm, x, y, z, r0, r1, h, mat, seg=8):
 def cutter(bm, axis, wall, sign, u, w, z0, h, arch, depth=None):
     """A window opening in a wall facing +-x or +-y. The deep cap is glass, the sides are reveals."""
     top = z0 + h
-    if arch:
+    if arch == 'pointed':
+        pts = [(u - w/2, z0), (u + w/2, z0)]
+        pts += [(u + sign_x * w * (math.cos(k * math.pi / 12) - .5),
+                 top + w * (math.sin(k * math.pi / 12) - math.sqrt(3)/2))
+                for sign_x, steps in [(1, range(5)), (-1, range(3, -1, -1))] for k in steps]
+    elif arch:
         spring = top - w / 2
         pts = [(u - w / 2, z0), (u + w / 2, z0)]
         pts += [(u + w / 2 * math.cos(math.pi * k / 6), spring + w / 2 * math.sin(math.pi * k / 6)) for k in range(7)]
@@ -366,10 +371,11 @@ def build_mass(solids, specs, roofs, details):
             if f.material_index == PLASTER and f.normal.z > .99:
                 f.material_index = FLAT_ROOF
     bm.to_mesh(body.data); bm.free()
-    cut = mesh_object(windows(specs()), 'cut')
-    recalc(cut)
-    boolean(body, cut, 'DIFFERENCE')
-    bpy.data.objects.remove(cut)
+    if specs:
+        cut = mesh_object(windows(specs()), 'cut')
+        recalc(cut)
+        boolean(body, cut, 'DIFFERENCE')
+        bpy.data.objects.remove(cut)
     roof, det = mesh_object(roofs(), 'roof'), mesh_object(details(), 'det')
     for ob in (roof, det):
         recalc(ob)
