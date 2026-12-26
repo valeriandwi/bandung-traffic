@@ -19,7 +19,9 @@ const Landmarks=(()=>{
   {key:'pasupati',name:'Jembatan Pasupati',area:'Cikapundung',at:[107.60646,-6.89921],angle:-29,bearing:-8,zoom:17.61,frame:[231,115,88],
    model:'pasupati.709da489.glb',modelHeight:1.45},
   {key:'trans-studio',name:'Trans Studio Bandung',area:'Jl. Gatot Subroto',at:[107.63654,-6.92512],angle:10,bearing:125,zoom:16.68,frame:[218,120,178],
-   model:'trans-studio.7d6452b3.glb',modelHeight:1.45}
+   model:'trans-studio.7d6452b3.glb',modelHeight:1.45},
+  {key:'gbla',name:'Stadion Gelora Bandung Lautan Api',area:'Gedebage',at:[107.712048,-6.957583],angle:0,bearing:-25,zoom:17.1,frame:[256,170,170],
+   model:'gbla.d14ff94b.glb',modelHeight:1.45}
  ];
  // The map draws buildings, and these simple models, this many times their real height.
  const tau=2*Math.PI,rad=Math.PI/180,heightScale=1.45;
@@ -227,6 +229,42 @@ const Landmarks=(()=>{
      if(i%2===0)round(x,y,1,0,z,slate,1,6);
      prev=row
     }
+   }
+  }else if(place.key==='gbla'){
+   // A point on a rounded oval, a by b metres, at an angle in degrees from east towards south.
+   const oval=(t,a,b,z,n=2.4)=>{
+    const c=Math.cos(t*rad),s=Math.sin(t*rad),r=(Math.abs(c/a)**n+Math.abs(s/b)**n)**(-1/n);
+    return [r*c,r*s,z]
+   };
+   // One section from the outer foot to the pitch: side roofs sweep to the ground, ends stay open above a podium.
+   // The foot and front rows also cover the map's own 5 m stadium block, whose tile ID is shared with 5,300 houses.
+   const white=0xe2e6e8,seat=0x4a6078,sand=0x9b927f,pitch=0x3d5a3c,track=0x715847;
+   const bowl=[[98,128,27],[66,107,14],[64,105,10.8],[53,96,5.3],[53,96,.6],[45.5,87,.6,3],[34.8,53.2,.6,60]];
+   const side=[[114.4,151,0,4.6],[114.4,151,5.3,4.6],[113.2,150,9,3.8],[110,148,16,3.4],[98,138,31,3.2],[82,126,38.5,3.5],[64,115,42,8],[64,115,40.5,8],...bowl];
+   const end=[[113.5,152.2,0,2.8],[113.5,152.2,5.3,2.8],[104,136,5.3],[104,136,24],[110,143,26],[108,141,31.2],[80,115,38],[80,115,36.5],...bowl];
+   const podium=[sand,sand,slate];
+   const colors=[white,white,white,white,white,white,trim,slate,seat,trim,sand,stone,sand,track];
+   const half=[13,27,34.6,41.5],arc=[41.5,50,56.8,68,79,90];
+   const sections=[0,180].flatMap(o=>[
+    ...[...half].reverse().map(t=>[o-t,side]),...[0,...half].map(t=>[o+t,side]),
+    ...arc.map(t=>[o+t,end]),...arc.slice(0,-1).reverse().map(t=>[o+180-t,end])]);
+   const rows=sections.map(([t,cut])=>cut.map(p=>oval(t,...p)));
+   rows.forEach((a,i)=>{
+    const j=(i+1)%rows.length,b=rows[j],open=sections[i][1]===end||sections[j][1]===end;
+    colors.forEach((color,k)=>face(open&&podium[k]||color,a[k],b[k],b[k+1],a[k+1]))
+   });
+   const field=rows.map(row=>row.at(-1));
+   join(field,field,pitch);
+   // Leaning masts and screens around the southern end only.
+   let prev;
+   for(let i=0;i<17;i++){
+    const t=43+i*94/16;
+    const mast=[[110,149,0,1.2],[113,151,9,1.2],[113,151,21,1],[109,144.5,35,.4]].map(([a,b,z,r])=>{
+     const [x,y]=oval(t,a-1.2,b-1.2,z);return atHeight(ring(x,y,r,3,t*rad),z)
+    });
+    for(let k=0;k<3;k++)join(mast[k],mast[k+1],white,false);
+    if(prev)face(0x687a8e,prev[1][0],mast[1][0],mast[2][0],prev[2][0]);
+    prev=mast
    }
   }
   return new Float32Array(out)

@@ -13,7 +13,7 @@ class LandmarkTests(unittest.TestCase):
         subprocess.run(["node", "-e", """
             const assert = require('node:assert/strict');
             const {places, mesh} = require('./landmarks.js');
-            assert.equal(new Set(places.map(p=>p.key)).size, 8);
+            assert.equal(new Set(places.map(p=>p.key)).size, 9);
             let triangles = 0;
             for (const place of places) {
                 const [lng, lat] = place.at;
@@ -25,7 +25,7 @@ class LandmarkTests(unittest.TestCase):
                 let height = 0;
                 for (let i=0; i<data.length; i+=6) {
                     const [x,y,z,r,g,b] = data.subarray(i,i+6);
-                    assert(Math.hypot(x,y) < (place.key === 'trans-studio' ? 215 : 120) && z >= 0);
+                    assert(Math.hypot(x,y) < ({'trans-studio':215, gbla:155}[place.key] || 120) && z >= 0);
                     assert([r,g,b].every(n=>n>=0 && n<=1));
                     height = Math.max(height,z);
                 }
@@ -55,6 +55,38 @@ class LandmarkTests(unittest.TestCase):
                 }
             }
             // Follow shared vertices from ground through the pylon and stays.
+            for (const key of grounded) for (const next of edges.get(key)) grounded.add(next);
+            assert.equal(grounded.size,edges.size);
+        """], cwd=DIST, check=True)
+
+    def test_gbla_is_grounded_open_and_covers_only_the_mapped_block(self):
+        subprocess.run(["node", "-e", """
+            const assert = require('node:assert/strict');
+            const {places, mesh} = require('./landmarks.js');
+            const data = mesh(places.find(p=>p.key==='gbla')); // east, south, up in metres
+            const edges = new Map(), grounded = new Set();
+            // Corners of the map's own 5 m stadium block, which cannot be hidden: the model must cover them.
+            const bare = new Set([[107,-90],[-106,-86],[110,-76],[-85,-101],[54,-137],[107,78],[97,98],[-83,114],[44,143],[56,60],[-54,-54]]);
+            const cross = (a,b,p)=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);
+            for (let i=0; i<data.length; i+=18) {
+                const points = [0,6,12].map(j=>data.slice(i+j,i+j+3));
+                for (const p of bare) {
+                    const sides = points.map((a,k)=>cross(a,points[(k+1)%3],p));
+                    if (points.every(q=>q[2]>5) && (sides.every(n=>n>0) || sides.every(n=>n<0))) bare.delete(p);
+                }
+                // The ring road runs 115 m east and 125 m west of the centre, and 158 m south.
+                assert(points.every(([x,y])=>Math.abs(x)<=114.5 && Math.abs(y)<=153));
+                // Open sky over the mapped 69.5 x 106.4 m pitch.
+                const middle = [0,1,2].map(k=>(points[0][k]+points[1][k]+points[2][k])/3);
+                assert(middle[2]<1 || Math.abs(middle[0])>34.7 || Math.abs(middle[1])>53.2);
+                const keys = points.map(p=>p.join(','));
+                for (const [k,p] of points.entries()) {
+                    if (p[2]===0) grounded.add(keys[k]);
+                    if (!edges.has(keys[k])) edges.set(keys[k],new Set());
+                    for (const key of keys) edges.get(keys[k]).add(key);
+                }
+            }
+            assert.deepEqual([...bare],[]);
             for (const key of grounded) for (const next of edges.get(key)) grounded.add(next);
             assert.equal(grounded.size,edges.size);
         """], cwd=DIST, check=True)
