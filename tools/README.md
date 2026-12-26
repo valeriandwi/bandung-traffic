@@ -7,7 +7,7 @@ In 3D from zoom 16, the map loads up to two nearby detailed landmarks. Below zoo
     /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup \
       --python tools/landmarks/gedung_sate.py -- --out site/dist
 
-Choose `gedung_sate.py`, `gedung_merdeka.py` or `masjid_raya.py`. Each uses `lib.py` for geometry helpers, baking and export. Add `--fast` for a quick draft or `--preview DIR` for Workbench renders. Each script replaces its own `<name>.<hash>.glb`. Update the corresponding `model` in `site/dist/landmarks.js`, then restart `traffic.py` (it reads the file list at start).
+Choose the landmark script in `tools/landmarks/` matching the model name, with underscores in place of hyphens. Each uses `lib.py` for geometry helpers, baking and export. Add `--fast` for a quick draft or `--preview DIR` for Workbench renders. Each script replaces its own `<name>.<hash>.glb`. Update the corresponding `model` in `site/dist/landmarks.js`, then restart `traffic.py` (it reads the file list at start).
 
 ## Rebuild three.js
 

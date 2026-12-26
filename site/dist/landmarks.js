@@ -10,9 +10,12 @@ const Landmarks=(()=>{
    model:'masjid-raya.09b50866.glb',modelHeight:1.45},
   {key:'merdeka',name:'Gedung Merdeka',area:'Asia Afrika',at:[107.60912,-6.92107],angle:7,bearing:-19,zoom:18.08,frame:[225,116,130],
    model:'gedung-merdeka.b73e21f0.glb',modelHeight:1.45},
-  {key:'cathedral',name:'Katedral Santo Petrus',area:'Jl. Merdeka',at:[107.61068,-6.91484],angle:5,bearing:63,zoom:18.25,frame:[128,233,80]},
-  {key:'monju',name:'Monumen Perjuangan',area:'Dipati Ukur',at:[107.61854,-6.89344],angle:0,bearing:19,zoom:18.02,frame:[150,157,112]},
-  {key:'flame',name:'Bandung Lautan Api',area:'Tegalega',at:[107.60492,-6.93385],angle:0,bearing:-31,zoom:18.32,frame:[82,275,67]}
+  {key:'cathedral',name:'Katedral Santo Petrus',area:'Jl. Merdeka',at:[107.61068,-6.91484],angle:5,bearing:63,zoom:18.19,frame:[136,216,101],
+   model:'katedral.3ed23767.glb',modelHeight:1.45},
+  {key:'monju',name:'Monumen Perjuangan',area:'Dipati Ukur',at:[107.61854,-6.89344],angle:0,bearing:19,zoom:18.42,frame:[185,169,133],
+   model:'monju.2784276a.glb',modelHeight:1.45},
+  {key:'flame',name:'Bandung Lautan Api',area:'Tegalega',at:[107.60492,-6.93385],angle:0,bearing:-31,zoom:18.46,frame:[82,355,65],
+   model:'lautan-api.6574fd07.glb',modelHeight:1.45}
  ];
  // The map draws buildings, and these simple models, this many times their real height.
  const tau=2*Math.PI,rad=Math.PI/180,heightScale=1.45;
