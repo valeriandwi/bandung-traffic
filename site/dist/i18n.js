@@ -3,6 +3,17 @@
 // Pages mark text with data-i / data-i-html / data-i-aria / data-i-title / data-i-ph and call tr('key',{n:1}) from code. {n} marks a value.
 const I18N={
 id:{
+ 'pwa.install':"Pasang Bandung Traffic Atlas",
+ 'pwa.apple':"Di Safari, ketuk Bagikan, pilih Tambah ke Layar Utama, lalu ketuk Tambah.",
+ 'pwa.browser':"Buka menu browser dan pilih Instal aplikasi atau Tambahkan ke layar utama jika tersedia.",
+ 'pwa.note':"Peta dan video memerlukan internet. Saat offline, Anda dapat melihat bacaan terakhir kamera favorit yang tersimpan di perangkat ini.",
+ 'pwa.offline':"Data langsung tidak tersedia",
+ 'pwa.saved':"Favorit tersimpan",
+ 'pwa.empty':"Belum ada favorit tersimpan di sini. Saat terhubung, buka kamera dan ketuk ☆ untuk menyimpannya.",
+ 'pwa.old':"Ini bacaan sebelumnya, bukan kondisi saat ini. Waktu pengamatan ditampilkan dalam WIB.",
+ 'pwa.retry':"Hubungkan kembali",
+ 'pwa.missing':"Belum ada bacaan tersimpan",
+ 'pwa.storage':"Penyimpanan perangkat tidak tersedia.",
  'alerts':'Tak biasa',
  'signal.note':'Lebih macet dari pola hari dan jam yang sama. Bacaan maksimal 5 menit lalu.',
  'signal.empty':'Belum ada kemacetan tak biasa yang terukur.',
@@ -193,6 +204,17 @@ id:{
  'video.unavailable':'Kamera ini sedang tidak tersedia.','video.opening':'Membuka video langsung…','stretch':'Ruas {name}','no.reading.tip':'Belum ada bacaan','vcount':'{n} simulasi · {cams} kamera terhubung · {links} ruas','vcount.off':'{cams} kamera terhubung · {links} ruas'
 },
 en:{
+ 'pwa.install':"Install Bandung Traffic Atlas",
+ 'pwa.apple':"In Safari, tap Share, choose Add to Home Screen, then tap Add.",
+ 'pwa.browser':"Open your browser menu and choose Install app or Add to Home screen if available.",
+ 'pwa.note':"Maps and video need a connection. Offline, you can view the last readings saved for favorite cameras on this device.",
+ 'pwa.offline':"Live data unavailable",
+ 'pwa.saved':"Saved favorites",
+ 'pwa.empty':"No favorites saved here yet. When connected, open a camera and tap ☆ to save it.",
+ 'pwa.old':"These are past observations. They may no longer reflect traffic now. Times are shown in WIB.",
+ 'pwa.retry':"Reconnect",
+ 'pwa.missing':"No saved reading",
+ 'pwa.storage':"Device storage is unavailable.",
  'alerts':'Unusual traffic',
  'signal.note':'Heavier than usual for this weekday and hour. Readings are up to 5 minutes old.',
  'signal.empty':'No recent unusual congestion reported.',

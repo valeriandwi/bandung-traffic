@@ -12,7 +12,7 @@ clock();setInterval(clock,1000);
 
 // Viewing a feed is local to this tab. Counts only come from scheduled measurements.
 function syncPlayer(){
- if(!panelOpen()||$('#cameraDetail').hidden||document.hidden||!cams[id]||
+ if(navigator.onLine===false||!panelOpen()||$('#cameraDetail').hidden||document.hidden||!cams[id]||
     mobile()&&document.body.dataset.sheet==='mini')Player.stop();
  else Player.watch(id,cams[id]);
 }
@@ -304,11 +304,13 @@ function applyStatus(s){
 }
 async function refreshStatus(){
  clearTimeout(pollTimer);
- if(document.hidden||polling)return;
+ if(document.hidden||navigator.onLine===false||polling)return;
  polling=true;
  try{
   const path='/status?since='+encodeURIComponent(revision||'0');
-  applyStatus(await (await call(path)).json());
+  const data=await (await call(path)).json();
+  if(navigator.onLine===false)return;
+  applyStatus(data);
   failures=0
  }catch{
   revision='';states={};queued.clear();connected=false;
@@ -318,9 +320,10 @@ async function refreshStatus(){
   // One timer per visible tab. Idle dashboards and failing connections back off.
   const slow=!!navigator.connection?.saveData||(!queued.size&&!Object.keys(states).length);
   const interval=failures?Math.min(30000,3000*2**failures):slow?6000:3000;
-  if(!document.hidden)pollTimer=setTimeout(refreshStatus,interval)
+  if(!document.hidden&&navigator.onLine!==false)pollTimer=setTimeout(refreshStatus,interval)
  }
  rememberReadings();
+ AtlasPWA.remember();
  const sig=cams.map((_,i)=>{
   const r=reading(i),road=condition(i);
   return [offline(i),queued.has(i),states[i]?.status,r.status,trafficAt(i,r).rate,road?.level,road?.held].join('/')
@@ -346,6 +349,13 @@ async function start(){
   return {text,words:text.split(' ')};
  });
  Insights.init();
+ AtlasPWA.remember();
+ addEventListener('offline',()=>{
+  clearTimeout(pollTimer);connected=false;revision='';latest='';
+  states={};queued.clear();lastReadings.clear();
+  Player.stop();refreshMap();render()
+ });
+ addEventListener('online',()=>{syncPlayer();refreshStatus()});
  document.addEventListener('visibilitychange',()=>{
   if(document.hidden)clearTimeout(pollTimer);else refreshStatus()
  });

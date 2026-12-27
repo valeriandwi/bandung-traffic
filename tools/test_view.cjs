@@ -62,9 +62,15 @@ async function check(lang,route,width=390){
  assert(U.getMap(),'missing map '+txt('#notice'))
  assert.deepEqual(loaded,route.includes('lite=1')?[]:['maplibre-gl.js','landmark3d.js','vehicles.js'])
  assert.equal($('#notice').hidden,route.includes('lite=1'))
- assert.equal(txt('.version'),'v1.4')
+ assert.equal(txt('.version'),'v1.5')
  assert.equal(fixes,0);assert.equal(historyCalls,0)
  assert.deepEqual(JSON.parse(w.localStorage.getItem('atlas-favorites')),[cameras[48].id])
+ const offlineKey='atlas-offline-favorites-v1'
+ const snapshots=JSON.parse(w.localStorage.getItem(offlineKey))
+ assert.equal(snapshots.length,1)
+ assert.deepEqual(Object.keys(snapshots[0]).sort(),['at','id','level','name','rate'])
+ assert.equal(snapshots[0].at,status.states[48].road.observed)
+ assert.equal(snapshots[0].level,'moving')
  if(route.includes('camera=invalid')){
   assert($('#cameraDetail').hidden)
   assert(!$('#overview').hidden)
@@ -74,6 +80,7 @@ async function check(lang,route,width=390){
   assert.equal($('#save').getAttribute('aria-pressed'),'true')
   $('#save').click()
   assert.equal(w.localStorage.getItem('atlas-favorites'),'[]')
+  assert.equal(w.localStorage.getItem(offlineKey),null)
   $('#backToReadings').click();assert(!$('#quickList button'))
   $('[data-quick=nearMe]').click()
   assert.equal(fixes,1)
@@ -128,6 +135,16 @@ async function check(lang,route,width=390){
   assert.equal(txt('#qualityValue'),'40 / 100')
   assert.equal($('#confidenceValue').dataset.tone,'none')
   assert($('#unusual').hidden)
+  Object.defineProperty(w.navigator,'onLine',{value:false,configurable:true})
+  w.dispatchEvent(new w.Event('offline'))
+  assert(!$('#offlineNotice').hidden)
+  assert.equal(Object.keys(U.states()).length,0)
+  const count=polls.length
+  await U.refreshStatus();assert.equal(polls.length,count)
+  Object.defineProperty(w.navigator,'onLine',{value:true,configurable:true})
+  w.dispatchEvent(new w.Event('online'));await tick(20)
+  assert($('#offlineNotice').hidden)
+  assert.equal(polls.at(-1),'/status?since=0')
   return
  }
  if(route.includes('landmark=')){

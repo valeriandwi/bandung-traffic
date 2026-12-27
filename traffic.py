@@ -742,6 +742,8 @@ def segments(i,mode,model,external=None,sink=None):
 # The viewer can read current measurements but cannot alter the scheduler.
 relay=playback.Relay(CAM,fetch)
 PUBLIC_FILES=frozenset("""
+    manifest.webmanifest sw.js pwa.js pwa.css offline.html
+    icon-192.png icon-512.png icon-maskable.png apple-touch-icon.png
     atlas.html styles.css i18n.js app.js atlas.js view.js insights.js labels.js landmarks.js daily.js vehicles.js player.js
     cameras.json road-links.json places.json manrope.woff2 manrope-license.txt
     maplibre-gl.css maplibre-gl.js maplibre-license.txt leaflet.css leaflet.js
@@ -827,7 +829,10 @@ class Handler(BaseHTTPRequestHandler):
             return relay.serve(path,self.send)
         if self.static(path):
             name=PAGES.get(path) or path.lstrip('/')
-            mime='model/gltf-binary' if name.endswith('.glb') else mimetypes.guess_type(name)[0] or 'application/octet-stream'
+            if name=='manifest.webmanifest':mime='application/manifest+json'
+            elif name.endswith('.js'):mime='text/javascript'
+            elif name.endswith('.glb'):mime='model/gltf-binary'
+            else:mime=mimetypes.guess_type(name)[0] or 'application/octet-stream'
             # Only a name with a content hash may be kept: it can never change. Everything else is fetched fresh.
             return self.send((WEB/name).read_bytes(),mime,cache='public, max-age=31536000, immutable' if HASHED.match(name) else 'no-store')
         self.send(code=404)

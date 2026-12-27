@@ -24,7 +24,7 @@ const Insights=(()=>{
  }
  function toggleFavorite(){
   if(saved.has(id))saved.delete(id);else saved.add(id);
-  store();render();
+  store();AtlasPWA.remember();render();
   if(!$('.dropdown').hidden)list()
  }
  function locate(){
@@ -271,7 +271,7 @@ const Insights=(()=>{
  function init(){
   restore();
   addEventListener('storage',e=>{
-   if(e.key===key||e.key===null){restore();render();if(!$('.dropdown').hidden)list()}
+   if(e.key===key||e.key===null){restore();AtlasPWA.remember();render();if(!$('.dropdown').hidden)list()}
   });
   for(const b of buttons)b.onclick=()=>select(b.dataset.quick);
   $('#alertCount').onclick=()=>select('alerts');

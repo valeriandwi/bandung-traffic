@@ -1,0 +1,32 @@
+.installApp{display:flex;gap:10px;align-items:center;width:100%;white-space:normal;text-align:left;font-weight:700;font-size:.86rem;border-radius:12px;border:1px solid #ffea3836;background:#ffea380a;color:#ffea38;padding:9px 12px;margin:12px 0;min-height:44px}
+.installApp img{border-radius:8px}
+.installApp svg{flex:none;margin-left:auto}
+#installInfo{width:min(92vw,430px);box-sizing:border-box}
+#installInfo h2{font-size:1.1rem}
+#installInfo p:last-child{color:#bdc0c5}
+#offlineNotice{position:fixed;z-index:100;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:#25201a;color:#ffd48c;border:1px solid #82653e;box-shadow:0 4px 20px #0008;border-radius:12px;padding:10px 14px;font-size:.82rem;display:flex;align-items:center;justify-content:center;text-align:center;gap:12px;width:max-content;max-width:95vw}
+#offlineNotice a{color:#fff;text-decoration:underline}
+@media(display-mode:standalone){
+ body:not(.offlinePage){padding-top:env(safe-area-inset-top);height:100dvh}
+ body:not(.offlinePage)>main{height:calc(100dvh - 70px - env(safe-area-inset-top))}
+}
+@media(display-mode:standalone) and (max-width:760px){
+ body:not(.offlinePage)>main{height:calc(100dvh - 59px - env(safe-area-inset-top))}
+}
+
+@font-face{font-family:AtlasOffline;src:url('/manrope.woff2');font-display:swap}
+.offlinePage{margin:0;background:#101112;color:#f7f7f6;font:1rem/1.55 AtlasOffline,system-ui,sans-serif;padding:calc(16px + env(safe-area-inset-top)) 20px calc(32px + env(safe-area-inset-bottom));color-scheme:dark}
+.offlinePage main{max-width:540px;margin:auto}
+.offlinePage header{display:flex;align-items:center;gap:10px;padding:6px 0 18px;border-bottom:1px solid #ffffff24;line-height:1.25}
+.offlineLang{margin-left:auto;display:flex;background:#24272b;border-radius:20px}
+.offlinePage button{border:0;background:none;color:#eee;font:700 .85rem AtlasOffline,system-ui,sans-serif;cursor:pointer;padding:10px;border-radius:20px}
+.offlineLang [aria-pressed=true],.offlinePage #reconnect{color:#101112;background:#ffea38}
+.offlineTag{display:inline-block;color:#ffd187;background:#ffbc4519;border-radius:8px;font-size:.84rem;font-weight:650;padding:5px 10px;margin-top:28px}
+.offlinePage h1{font-size:1.65rem;line-height:1.2;letter-spacing:-.04em;margin:18px 0 8px}
+.offlinePage p{color:#c2c6cc;margin:0 0 20px;font-size:.94rem}
+#savedList{padding:0;list-style:none;margin:0 0 24px}
+#savedList li{display:grid;grid-template-columns:1fr auto;gap:3px 12px;border-bottom:1px solid #ffffff20;padding:14px 0}
+#savedList strong{font-size:.96rem;overflow-wrap:anywhere}
+#savedList small{color:#aeb4ba;grid-column:1/-1}
+#savedList span{font-weight:700;font-size:.85rem;color:#e0e2e5}
+.offlinePage #reconnect{border-radius:12px;width:100%;min-height:46px;font-size:.95rem}
