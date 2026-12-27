@@ -145,10 +145,14 @@ class Rotation:
 
     Every EXTRA-th turn goes to a congested road instead, the longest unseen first, with
     heavy and stopped roads counted as waiting twice as long. The ring then skips a road it
-    already saw this pass. Every camera still gets a turn each pass, and a pass grows by a
-    third at most, which keeps quiet roads inside the map's 15-minute limit.
+    already saw this pass. At least five out of eight turns are reserved for the
+    ring when healthy cameras are ready. Actual pass time depends on slot capacity.
     """
+    # The normal ring remains the fallback. Check failed playlists separately
+    # so a single decoder need not wait eight city-wide passes to see a recovery.
     PROBE=8
+    CHECK_INTERVAL=4
+    RECOVERY_EVERY=8
     EXTRA=4
     # Shortest wait before an extra visit, and the oldest level that still earns one (seconds).
     AGAIN=180
@@ -168,12 +172,42 @@ class Rotation:
         self.jams={}
         self.extra=set()
         self.turns=0
+        self.checks={}
+        self.check_delay={}
+        self.recoveries={}
+        self.last_recovery=-self.RECOVERY_EVERY
+        self.revisited=set()
+
+    def next_check(self,ready):
+        now=self.clock()
+        return min((i for i,due in self.checks.items()
+                    if due<=now and i not in self.busy and i not in self.recoveries and ready(i)),
+                   key=self.checks.get,default=None)
+
+    def checked(self,i,deadline,available):
+        # Ignore results overtaken by a normal rotation turn while HTTP was in flight.
+        if i in self.busy or self.checks.get(i)!=deadline:return
+        now=self.clock()
+        if available:
+            self.recoveries[i]=now
+        else:
+            self.check_delay[i]=min(900,self.check_delay[i]*2)
+            self.checks[i]=now+self.check_delay[i]
+
+    def failed(self,i,n):
+        self.failures[i]=n
+        self.rest[i]=self.passes+min(2**min(n-1,3),self.PROBE)
+        self.check_delay[i]=min(900,60*2**min(n-1,4))
+        self.checks[i]=self.clock()+self.check_delay[i]
+        self.later.pop(i,None)
+
     def resting(self,i):
         return self.rest.get(i,0)>self.passes
     def wrap(self):
         now=self.clock()
         self.last_pass=now-self.started
         self.started=now
+        self.revisited.clear()
         self.passes+=1
         self.cursor=0
     def take(self,ready):
@@ -181,12 +215,20 @@ class Rotation:
         now=self.clock()
         free=lambda i:i not in self.busy and not self.resting(i) and self.later.get(i,0)<=now and ready(i)
         i=None
-        if (self.turns+1)%self.EXTRA==0:
+        # At most one priority retry per eight turns. A valid manifest only
+        # earns a normal decoder turn. It cannot clear an offline marker.
+        if self.turns-self.last_recovery>=self.RECOVERY_EVERY:
+            i=next((k for k in self.recoveries if k not in self.busy and ready(k)),None)
+            if i is not None:
+                self.last_recovery=self.turns
+                self.revisited.add(i)
+        if i is None and (self.turns+1)%self.EXTRA==0:
             due=[k for k in self.jams if now-self.seen[k]>=self.AGAIN and free(k)]
             i=max(due,key=lambda k:(now-self.seen[k])*self.jams[k],default=None)
         if i is None:i=self.next(free)
         if i is None:return None
         self.turns+=1
+        self.recoveries.pop(i,None)
         self.busy.add(i)
         # A second visit in one pass, see traffic.extra_visit.
         (self.extra.add if self.seen.get(i,-1e18)>=self.started else self.extra.discard)(i)
@@ -197,27 +239,26 @@ class Rotation:
             if self.cursor>=len(self.order):self.wrap()
             i=self.order[self.cursor]
             self.cursor+=1
-            if i in self.jams and self.seen[i]>=self.started:continue
+            if i in self.revisited or (i in self.jams and self.seen[i]>=self.started):continue
             if free(i):return i
         return None
     def restore(self,failures):
         """Failure counts saved before a restart. A feed that was down keeps sitting out."""
         for i,n in failures.items():
             if i in self.order and n>0:
-                self.failures[i]=n
-                self.rest[i]=self.passes+min(2**(n-1),self.PROBE)
+                self.failed(i,n)
     def done(self,i,ok,delay=0,jam=0):
         self.busy.discard(i)
         self.jams.pop(i,None)
         if ok:
+            self.checks.pop(i,None)
+            self.check_delay.pop(i,None)
             self.failures.pop(i,None)
             self.rest.pop(i,None)
             self.later[i]=self.clock()+max(0,delay)
             if jam:self.jams[i]=jam
             return
-        n=self.failures[i]=self.failures.get(i,0)+1
-        self.rest[i]=self.passes+min(2**(n-1),self.PROBE)
-        self.later.pop(i,None)
+        self.failed(i,self.failures.get(i,0)+1)
     def report(self):
         now=self.clock()
         waiting=[now-self.seen[i] for i in self.order if i in self.seen and not self.resting(i)]
@@ -305,11 +346,13 @@ class CameraPool:
 
     def context(self,i):
         """A tracker survives only between back-to-back turns. Older ones would reset anyway."""
-        ctx=self.contexts.pop(i,None)
-        if ctx is not None and time.monotonic()-self.ended.get(i,0)>FRESH:
-            ctx.close()
-            ctx=None
-        return ctx
+        # A single-slot pass can take much longer than FRESH. Release expired
+        # suspended generators now instead of keeping one tracker per camera.
+        now=time.monotonic()
+        for key in list(self.contexts):
+            if now-self.ended.get(key,0)>FRESH:
+                self.contexts.pop(key).close()
+        return self.contexts.pop(i,None)
     async def slot(self):
         loop=asyncio.get_running_loop()
         while not self.stop.is_set():
@@ -335,11 +378,39 @@ class CameraPool:
             finally:
                 self.ended[i]=time.monotonic()
                 self.rotation.done(i,ok,delay,jam(self.env['state'].get(i),time.time()))
+                # Passes advance quickly during a widespread outage. Limit real
+                # decoder retries even when there is no healthy video to pace us.
+                if not ok and self.rotation.failures[i]>=2:
+                    self.rotation.later[i]=self.rotation.checks[i]
             await asyncio.sleep(.01)
+
+    async def check_failed(self):
+        # One serialized network call, no media, OpenCV, model or SQLite access.
+        # The event loop alone updates the ring, even on multi-slot deployments.
+        loop=asyncio.get_running_loop()
+        while not self.stop.is_set():
+            ring=self.rotation
+            i=ring.next_check(self.ready)
+            if i is not None:
+                deadline=ring.checks[i]
+                try:
+                    await loop.run_in_executor(None,self.env['probe_playlist'],i)
+                except Exception:
+                    ok=False
+                else:
+                    ok=True
+                ring.checked(i,deadline,ok)
+            await asyncio.sleep(ring.CHECK_INTERVAL)
 
     async def run(self):
         self.jobs={n:asyncio.create_task(self.slot(),name=f'slot-{n}') for n in range(self.slots)}
-        await asyncio.gather(*self.jobs.values())
+        checker=asyncio.create_task(self.check_failed()) if self.env.get('probe_playlist') else None
+        try:
+            await asyncio.gather(*self.jobs.values())
+        finally:
+            if checker:
+                checker.cancel()
+                await asyncio.gather(checker,return_exceptions=True)
     def start(self):
         if self.model is None:self.model=self.env['Detector'](threads=1)
         asyncio.run(self.run())

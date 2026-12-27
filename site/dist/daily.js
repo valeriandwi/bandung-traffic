@@ -18,12 +18,26 @@ const hours=list=>{
 };
 const link=()=>csv.href='/export.csv?day='+encodeURIComponent(pick.value);
 function show(){
- const empty=!report||(!report.cameras&&!report.roads.length);
+ const empty=!report||(!report.cameras&&!report.sampledCameras&&!report.roads.length);
  csv.hidden=empty;box.querySelector('#dailyEmpty').hidden=!empty;box.querySelector('#dailyBody').hidden=empty;
  if(empty){box.querySelector('#dailyEmpty').textContent=report?tr('daily.none',{day:dateLabel.format(new Date(report.day+'T00:00:00+07:00'))}):tr('daily.err');return}
  link();
- box.querySelector('#dailyVehicles').textContent=fmt(report.vehicles);
+ const partial=report.hours.length<24||report.day===report.today;
+ box.querySelector('#dailyVehicles').textContent=report.cameras?fmt(report.vehicles):'—';
+ box.querySelector('.dailyTotal span').textContent=tr(partial?'daily.partial':'daily.est');
+ const observed=box.querySelector('#dailyObserved');
+ observed.hidden=!Number.isFinite(report.observed);
+ if(!observed.hidden){
+  box.querySelector('#dailyCount').textContent=tr('daily.count',{n:fmt(report.observed)});
+  box.querySelector('#dailySample').textContent=tr('daily.sample',{minutes:fmt(Math.round(report.sampledSeconds/6)/10),
+    cameras:report.sampledCameras,total:report.eligibleCameras});
+ }
  box.querySelector('#dailyScope').textContent=tr('daily.scope',{cams:report.cameras,h:report.hours.length,hours:hours(report.hours),n:fmt(report.congestionReadings)});
+ if(report.eligibleCameras&&report.hours.length){
+  box.querySelector('#dailyScope').textContent+=' · '+tr('daily.coverage',{
+   actual:fmt(report.measuredCameraHours),possible:fmt(report.eligibleCameras*report.hours.length)});
+ }
+ box.querySelector('#dailyTypes').hidden=!report.cameras;
  box.querySelector('#dailyTypes').innerHTML=Object.entries(report.byType).map(([k,v])=>`<span>${TYPES[k]}<b>${fmt(v)}</b></span>`).join('');
  const rated=report.roads.filter(r=>r.rank!=null),rest=report.roads.filter(r=>r.rank==null);
  const roads=order==='worst'?report.roads:[...rated].reverse().concat(rest);
@@ -31,7 +45,7 @@ function show(){
  for(const r of roads){
   const li=document.createElement('li');
   const bar=r.share?`<span class="bar">${Object.keys(COLOR).map(l=>`<i style="width:${r.share[l]}%;background:${COLOR[l]}"></i>`).join('')}</span>`:'';
-  li.innerHTML=`<span class="rank">${r.rank??'—'}</span><span class="name"></span><span class="volume">${r.vehicles==null?'—':tr('per.day',{n:fmt(r.vehicles)})}</span><span class="detail">${r.level?`<span class="level" style="--road:${COLOR[r.level]}">${NAME[r.level]}</span>${bar}<span>${tr(r.readings===1?'readings.1':'readings.n',{n:r.readings})}${r.rank==null?tr('too.few'):''}</span>`:'<span>'+tr('no.reading')+'</span>'}<span>${tr(r.cameras.length>1?'cameras.n':'cameras.1',{n:r.cameras.length})}</span></span>`;
+  li.innerHTML=`<span class="rank">${r.rank??'—'}</span><span class="name"></span><span class="volume">${r.vehicles==null?'—':tr(partial?'daily.partialRate':'per.day',{n:fmt(r.vehicles)})}</span><span class="detail">${r.level?`<span class="level" style="--road:${COLOR[r.level]}">${NAME[r.level]}</span>${bar}<span>${tr(r.readings===1?'readings.1':'readings.n',{n:r.readings})}${r.rank==null?tr('too.few'):''}</span>`:'<span>'+tr('no.reading')+'</span>'}<span>${tr(r.cameras.length>1?'cameras.n':'cameras.1',{n:r.cameras.length})}</span></span>`;
   li.querySelector('.name').textContent=r.road;
   list.append(li);
  }
@@ -59,6 +73,11 @@ async function load(day,opening=false){
  const cached=!withDays&&saved.get(day);
  if(cached){box.removeAttribute('aria-busy');report=cached;show();return}
  box.setAttribute('aria-busy','true');
+ report=null;
+ csv.hidden=true;
+ box.querySelector('#dailyBody').hidden=true;
+ box.querySelector('#dailyEmpty').hidden=false;
+ box.querySelector('#dailyEmpty').textContent=tr('daily.loading');
  try{
   const data=await request(day,withDays);
   if(id!==selection)return;
@@ -82,5 +101,5 @@ async function load(day,opening=false){
 document.querySelector('#dailyOpen').onclick=()=>{box.showModal();load(pick.value,true)};
 box.querySelector('#dailyClose').onclick=()=>box.close();
 pick.onchange=()=>{link();load(pick.value)};
-box.querySelectorAll('[data-order]').forEach(b=>b.onclick=()=>{order=b.dataset.order;box.querySelectorAll('[data-order]').forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',x===b)});show()});
+box.querySelectorAll('[data-order]').forEach(b=>b.onclick=()=>{order=b.dataset.order;box.querySelectorAll('[data-order]').forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',x===b)});if(report)show()});
 })();

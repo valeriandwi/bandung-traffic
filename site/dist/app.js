@@ -1,5 +1,5 @@
 'use strict';
-let queued=new Set();
+let queued=new Set(),passSeconds=0;
 let id=0,states={},cams=[],connected=false,filter='all',offset=0;
 const saved=new Set(JSON.parse(localStorage.getItem('atlas-favorites')||'[]'));
 const text=(q,s)=>$(q).textContent=s,hide=(q,b)=>$(q).hidden=b;
@@ -93,7 +93,7 @@ function trafficAt(i,r=reading(i)){
  const tier=rate===null||rate===0?0:rate<20?1:rate<50?2:3;
  const color=['#959da6','#58e1af','#ffb547','#ff7069'][tier];
  const desc=rate===null?tr('no.rate'):!total?tr('no.crossings'):['',tr('vol.low'),tr('vol.mid'),tr('vol.high')][tier];
- const time=usable&&r.stamp?r.stamp.slice(0,10)+' '+r.stamp.slice(11,16)+' WIB':'';
+ const time=usable&&Number.isFinite(r.sourceTime)?ago(currentTime()-r.sourceTime):'';
  const note=(rate===null?tr('no.rate'):tr('per.min',{n:rate}))+(held?' · '+age:time?' · '+time:'');
  return {rate,color,tier,desc,held,age,note,usable}
 }
@@ -106,7 +106,7 @@ function updateRegionCount(){
 }
 
 const activity={
- measured:i=>trafficAt(i).usable,
+ measured:i=>trafficAt(i).rate!==null||!!condition(i),
  counting:i=>!offline(i)&&['sampling','tracking'].includes(states[i]?.status)&&!!states[i].counts,
  queued:i=>queued.has(i)&&!offline(i),
  failed:offline
@@ -121,10 +121,19 @@ function dashboard(){
   b.querySelector('b').textContent=connected?count:'—';
   b.disabled=!connected||!eligible.length;
  }
- text('#capacity',!eligible.length?tr('capacity.video'):connected?
-  tr('capacity',{off:eligible.filter(offline).length,held:measured.filter(i=>reading(i).status==='held').length}):'');
+ const total=eligible.length;
+ hide('#measurement',!connected||!total);
+ if(total&&connected){
+  const held=measured.filter(i=>reading(i).status==='held').length,fresh=measured.length-held;
+  const bars=document.querySelectorAll('.sampleBar i');
+  bars[0].style.width=100*fresh/total+'%';
+  bars[1].style.width=100*held/total+'%';
+  text('#sampleBreakdown',tr('sample.split',{fresh,held,pct:measured.length&&measured.length*100<total?'<1':Math.round(100*measured.length/total)}));
+ }
+ text('#capacity',!total?tr('capacity.video'):connected?
+  tr('capacity',{off:eligible.filter(offline).length,missing:total-measured.length}):tr('status.wait'));
  const box=$('#readings');
- const ids=measured.map(i=>({i,time:reading(i).sourceTime})).sort((a,b)=>b.time-a.time).slice(0,6).map(item=>item.i);
+ const ids=measured.map(i=>({i,time:(roadMode&&condition(i)?.observed)||reading(i).sourceTime})).sort((a,b)=>b.time-a.time).slice(0,6).map(item=>item.i);
  const buttons=new Map(Array.from(box.children,b=>[Number(b.dataset.i),b]));
  for(const [pos,i] of ids.entries()){
   let b=buttons.get(i);
@@ -141,16 +150,37 @@ function dashboard(){
  }
  while(box.children.length>ids.length)box.lastChild.remove();
 }
+// Build the directory index once. Queries and filters never hit the service.
+const normalizeStreet=value=>value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+ .replace(/[^a-z0-9]+/g,' ').replace(/\b(?:jalan|jl|jln)\b/g,' ').replace(/\bdjuanda\b/g,'juanda')
+ .replace(/\b(?:simpang|perempatan)\b/g,'simpang').replace(/\s+/g,' ').trim();
+let directory=[];
+function nearWord(x,y){
+ // One insertion, deletion, substitution or transposed pair on longer words.
+ if(x.length<5||Math.abs(x.length-y.length)>1)return false;
+ if(x.length>y.length)[x,y]=[y,x];
+ let i=0;
+ while(i<x.length&&x[i]===y[i])i++;
+ if(x.length!==y.length)return x.slice(i)===y.slice(i+1);
+ return x.slice(i+1)===y.slice(i+1)||
+  (x[i]===y[i+1]&&x[i+1]===y[i]&&x.slice(i+2)===y.slice(i+2));
+}
 function list(){
- const q=$('#query').value.trim().toLowerCase();
- const ids=cams.map((c,i)=>i).filter(i=>{
-  const c=cams[i];
-  if(!inRegion(i)||!passes(i)||![c.cctv_name,c.dinas,c.region,roadLinks[i]?.name].join(' ').toLowerCase().includes(q))return false;
-  return filter==='all'||filter==='saved'&&saved.has(i)||activity[filter]?.(i)
- });
+ const q=normalizeStreet($('#query').value),tokens=q.split(' ');
+ const subset=cams.map((c,i)=>i).filter(i=>inRegion(i)&&passes(i)&&
+  (filter==='all'||filter==='saved'&&saved.has(i)||activity[filter]?.(i)));
+ const ids=subset.filter(i=>tokens.every(t=>directory[i].text.includes(t)));
+ const suggest=!ids.length&&tokens.some(t=>t.length>=5);
+ if(suggest)for(const i of subset){
+  const {text,words}=directory[i];
+  if(tokens.every(t=>text.includes(t)||words.some(w=>nearWord(t,w))))ids.push(i);
+ }
  text('#found',ids.length===1?tr('found.1',{n:1}):tr('found.n',{n:ids.length}));
  const box=$('#list');box.replaceChildren();
- const places=q&&filter==='all'?sites.filter(p=>(p.name+' '+p.area).toLowerCase().includes(q)):[];
+ const places=q&&filter==='all'?sites.filter(p=>tokens.every(t=>normalizeStreet(p.name+' '+p.area).includes(t))):[];
+ const onMap=ids.filter(mapped).length,external=ids.filter(i=>cams[i].external).length;
+ text('#directorySummary',tr('dir.note',{onMap,list:ids.length-onMap,external}));
+ if(suggest&&ids.length)text('#found',tr('suggested',{n:ids.length}));
  if(places.length){
   $('#found').textContent+=' · '+tr(places.length===1?'landmarks.1':'landmarks.n',{n:places.length});
   for(const p of places){
@@ -162,7 +192,7 @@ function list(){
   b.textContent=(saved.has(i)?'★ ':'')+title(i);
   const road=roadMode&&condition(i),v=trafficAt(i);
   const label=offline(i)?tr('offline'):road?road.text:v.rate!==null?tr('rate.short',{n:v.rate}):'';
-  s.textContent=[roadLinks[i]?.name||cams[i].region,label,road?.held?ago(road.age):!road&&v.held?v.age:'',mapped(i)?'':tr('no.coords')].filter(Boolean).join(' · ');
+  s.textContent=[roadLinks[i]?.name||cams[i].region,label,road?ago(road.age):v.usable?ago(currentTime()-reading(i).sourceTime):'',mapped(i)?'':tr('no.coords')].filter(Boolean).join(' · ');
   b.append(s);b.onclick=()=>choose(i);box.append(b)
  }
  if(!ids.length&&!places.length)box.textContent=tr('list.none');
@@ -207,7 +237,22 @@ function render(){
  text('#coords',mapped(id)?at(id).reverse().map(v=>v.toFixed(5)).join(', '):tr('coords.none'));
  hide('#center',!mapped(id));
  showPrevious(id,r);
- text('#when',cam.external?tr('when.provider'):counts&&r.stamp?tr('when.last',{day:r.stamp.slice(0,10),time:r.stamp.slice(11,19)}):offline(id)?tr('cam.unavailable'):lastReadings.has(id)?tr('when.none'):tr('when.wait'));
+ const when=Number.isFinite(r.sourceTime)?new Date((r.sourceTime+7*3600)*1000).toISOString():'';
+ text('#when',cam.external?tr('when.provider'):counts&&when?tr('when.last',{day:when.slice(0,10),time:when.slice(11,19)}):offline(id)?tr('sample.recheck'):lastReadings.has(id)?tr('when.none'):tr('when.wait'));
+ const badge=$('#readingState');
+ badge.hidden=!!cam.external;
+ const previous=r.status==='held',running=activity.counting(id);
+ badge.dataset.mode=previous?'held':counts?'fresh':'waiting';
+ const age=counts?ago(currentTime()-r.sourceTime):'';
+ const status=!connected?tr('status.wait'):previous?tr('sample.old',{age}):counts?tr('sample.new',{age}):
+  offline(id)?tr('sample.off'):states[id]?.status==='unavailable'?tr('sample.retry'):tr('sampling.wait');
+ // A previous complete pass is only a rough guide. Do not promise a
+ // countdown on first visit, after a missed turn or for an offline feed.
+ const pass=passSeconds>=60&&queued.has(id)&&!offline(id)&&!running;
+ const expected=(lastReadings.get(id)?.sourceTime||0)+passSeconds-currentTime();
+ const next=expected>0&&expected<=passSeconds?tr('sample.next',{n:Math.ceil(expected/60)}):
+  tr('sample.pass',{n:Math.round(passSeconds/60)});
+ badge.textContent=status+(pass?' · '+next:'');
  hide('#volumeCard',!counts);
  if(counts){
   text('#rate',volume.rate===null?'—':volume.rate);
@@ -241,6 +286,7 @@ async function refreshStatus(){
   const s=await (await call('/status')).json();
   if(!s.states||s.version!==2)throw Error();
   offset=s.now-Date.now()/1000;
+  passSeconds=s.passSeconds||0;
   states=s.states;queued=new Set(s.queued);connected=true;updateAvailability();
  }catch{
   states={};queued.clear();connected=false;
@@ -264,6 +310,14 @@ async function start(){
   const links=await (await fetch('road-links.json')).json();
   if(!Array.isArray(links))roadLinks=links;
  }catch{}
+ for(const option of $('#region').options){
+  const count=cams.filter(c=>!c.skip&&(!option.value||c.region===option.value)).length;
+  option.textContent=option.textContent.split(' · ')[0]+' · '+count;
+ }
+ directory=cams.map((c,i)=>{
+  const text=normalizeStreet([c.cctv_name,c.dinas,c.region,roadLinks[i]?.name].join(' '));
+  return {text,words:text.split(' ')};
+ });
  const camera=new URLSearchParams(location.search).get('camera');
  const open=camera!==null&&/^\d+$/.test(camera)&&!!cams[Number(camera)]&&!cams[Number(camera)].skip;
  if(open)id=Number(camera);

@@ -12,16 +12,18 @@ const pad=()=>mobile()?[0,54]:[panelOpen()?-Math.min(198,innerWidth*.18):0,10];
 let map,flat,markers,ready=false,view3=true,tip;
 // A camera the service reports as unavailable shows a crossed-out camera instead of a colored dot.
 // A pending retry, a missed status poll or selecting a marker is not a recovery.
-const failedFeeds=new Map(),recoveredStamp=new Map();
+const failedFeeds=new Map(),playedAt=new Map();
 const offline=i=>failedFeeds.has(i);
 function feedResult(i,available){
  const wasOffline=offline(i);
  if(available){
   failedFeeds.delete(i);
-  recoveredStamp.set(i,states[i]?.stamp);
+  playedAt.set(i,currentTime());
  }else{
-  failedFeeds.set(i,currentTime());
-  recoveredStamp.delete(i);
+  // A browser playback failure must not erase an independent fresh
+  // measurement. The player already displays its own error and retry.
+  if(!states[i]?.counts||currentTime()-states[i].sourceTime>FRESH)failedFeeds.set(i,currentTime());
+  playedAt.delete(i);
  }
  if(offline(i)!==wasOffline){
   render();refreshMap();if(!$('.dropdown').hidden)list()
@@ -30,14 +32,14 @@ function feedResult(i,available){
 function updateAvailability(){
  for(const [key,row] of Object.entries(states)){
   const i=Number(key);
-  if(row.status==='unavailable'){
-   if(!recoveredStamp.has(i)||recoveredStamp.get(i)!==row.stamp){
-    if(!offline(i))failedFeeds.set(i,0);
-    recoveredStamp.delete(i)
-   }
-  }else if(row.sourceTime){
-   if(row.sourceTime>failedFeeds.get(i))failedFeeds.delete(i);
-   recoveredStamp.delete(i)
+  const video=playedAt.get(i)||0;
+  const failed=failedFeeds.get(i)??0;
+  if(Player.playing(i)||(row.videoAvailable&&!failed)||(video>failed&&currentTime()-video<=FRESH)){
+   failedFeeds.delete(i);
+  }else if(row.status==='unavailable'){
+   if(!offline(i))failedFeeds.set(i,0);
+  }else if(row.sourceTime>failed){
+   failedFeeds.delete(i);
   }
  }
 }
@@ -512,6 +514,7 @@ function showRoads(){
   $('#roadCard').style.setProperty('--road',r?.color||'#919da9');
   text('#roadName',link?tr('road.near',{name:link.name}):tr('road.viewonly'));
   text('#roadLevel',r?r.text:tr('no.estimate'));
+  $('#roadCard').classList.toggle('oldReading',!!r?.held);
   text('#roadTime',r?roadWhen(r):'');
   text('#roadDetail',r?.volume?tr('road.footage.vol',{s:r.seconds}):r?tr('road.footage',{s:r.seconds,tracks:r.tracks,q:r.queued})+(link?tr('road.approx'):tr('road.nomatch')):tr('road.update'));
  }

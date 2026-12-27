@@ -20,6 +20,7 @@ class Relay:
         self.media_lock = threading.Lock()
         self.locks = [threading.Lock() for _ in cameras]
         self.playlists = {}
+        self.video_seen = {}
         self.segments = {}
         self.capacity = threading.BoundedSemaphore(4)
 
@@ -92,6 +93,7 @@ class Relay:
         if not data or data[0] != 0x47:
             raise ValueError('Expected MPEG transport stream')
         with self.media_lock:
+            self.video_seen[i] = time.time()
             old = self.media.pop(key, None)
             if old:
                 self.used -= len(old[1])

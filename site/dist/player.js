@@ -15,14 +15,14 @@ const Player=(()=>{
   viewer.removeAttribute('src');
   video.hidden=viewer.hidden=badge.hidden=blank.hidden=true;
  }
- function watch(i,cam){
+ function watch(i,cam,attempt=0){
   stop();
   if(cam.external){
    viewer.hidden=false;
    viewer.src=cam.source;
    return;
   }
-  const session=current={};
+  const session=current={i};
   const url='/live/'+i+'/index.m3u8';
   function unavailable(){
    if(current!==session)return;
@@ -31,6 +31,9 @@ const Player=(()=>{
    message.textContent=tr('video.unavailable');
    blank.hidden=retry.hidden=false;
    retry.onclick=()=>watch(i,cam);
+   // One automatic retry per selection. stop() cancels it on camera changes,
+   // manual retry, hidden tabs and panel close.
+   if(!attempt)timer=setTimeout(()=>watch(i,cam,1),6000);
   }
   function loading(){
    if(current!==session)return;
@@ -67,5 +70,5 @@ const Player=(()=>{
    stream.loadSource(url);stream.attachMedia(video);
   }else unavailable();
  }
- return {watch,stop};
+ return {watch,stop,playing:i=>current?.i===i&&!badge.hidden};
 })();

@@ -136,6 +136,18 @@ header .circle{width:30px;height:30px}header .circle.wide{width:auto;padding:0 1
 #networkStats div+div{border-left:1px solid #ffffff1a;padding-left:11px}
 #networkStats b{font-size:1.34rem;display:block;line-height:1.24;font-weight:720;color:white;margin-bottom:3px}
 #networkStats #counting{color:#57dfac}
+#measurement{margin:12px 0 0}
+.sampleBar{display:flex;height:5px;overflow:hidden;background:#35383c;border-radius:4px}
+.sampleBar i:first-child{background:#57dfac}
+.sampleBar i+i{background:#edc568}
+#sampleBreakdown{font-size:.81rem;line-height:1.45;color:#e5e8ed;margin-top:6px}
+#readingState{margin:12px 0 4px;font-size:.83rem;line-height:1.5;font-weight:650;color:#c0c8d0}
+#readingState[data-mode=fresh]{color:#62e4b0}
+#readingState[data-mode=held],#roadCard.oldReading #roadTime{color:#ffd478}
+.sampleSummary{margin:8px 0 12px;padding:10px 12px;border:1px solid #ffffff24;border-radius:10px;background:#ffffff05}
+.sampleSummary strong,.sampleSummary span{display:block}
+.sampleSummary strong{color:#62e4b0;font-size:.95rem}
+.sampleSummary span{font-size:.83rem;color:#d3d8dd;margin-top:4px}
 #capacity{font-size:.81rem;line-height:1.4;color:#c7cccf;margin:6px 0 0}
 #networkStats button{padding:0;border:0;font:inherit;text-align:left;color:inherit;background:none;white-space:normal}
 #networkStats button:is(:hover,:focus-visible){color:var(--y);text-decoration:underline;text-underline-offset:3px}

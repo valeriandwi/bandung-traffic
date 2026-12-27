@@ -523,11 +523,11 @@ class Antapani:
             self.flash.append((t,250 if far else cross,cross if far else 345))
         return events
 
-def fetch(url,maxbytes):
+def fetch(url,maxbytes,*,timeout=(5,9)):
     parts=urlsplit(url)
     if not regional.permitted(url):
         raise ValueError('Unsupported source')
-    with requests.get(url,stream=True,timeout=(5,9),allow_redirects=False) as r:
+    with requests.get(url,stream=True,timeout=timeout,allow_redirects=False) as r:
         if r.status_code!=200:raise ValueError('HTTP '+str(r.status_code))
         if parts.path.endswith('.ts'):
             source_clock.end=time.time()
@@ -542,6 +542,13 @@ def fetch(url,maxbytes):
             dates=[email.utils.parsedate_to_datetime(r.headers[v]) for v in ('Date','Last-Modified')]
             if (dates[0]-dates[1]).total_seconds()>150:raise ValueError('Stale source')
         return bytes(data)
+
+def probe_playlist(i):
+    """Resolve a failed directory feed without ever downloading its video."""
+    def manifest(url,limit):
+        if urlsplit(url).path.endswith('.ts'):raise ValueError('Expected playlist')
+        return fetch(url,limit,timeout=(2,3))
+    return regional.latest(CAM[i],manifest)
 
 def latest(i):
     return regional.latest(CAM[i],fetch)
@@ -742,10 +749,19 @@ def public_status(rows, now, *, rotation=False):
     # Measured cameras can also be waiting for their next scheduled turn.
     queued=[i for i in direct_ids if rows.get(i,{}).get('status') in
             (None,'queued','held','recent','sampled')] if rotation else []
-    return dict(version=2,now=now,queued=queued,states={
+    result=dict(version=2,now=now,queued=queued,states={
         i:{key:row[key] for key in fields if key in row}
         for i,row in rows.items() if row.get('status')!='queued'
     })
+    # Playback evidence is independent of decoder health. Never trigger a turn
+    # from a viewer, or treat a cached playlist as proof of live video.
+    for i,seen in relay.video_seen.copy().items():
+        row=result['states'].get(i)
+        if row and row['status']=='unavailable' and 0<=now-seen<=live.FRESH:
+            row['videoAvailable']=True
+    if rotation and pool and pool.rotation.last_pass is not None:
+        result['passSeconds']=round(pool.rotation.last_pass)
+    return result
 
 
 # The limit for sending a whole reply. It covers the whole send, so a slow reader gets longer than a quiet client does.

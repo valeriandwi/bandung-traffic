@@ -182,6 +182,13 @@ def _estimate(seconds, tally, readings, cams, links, places):
     return dict(
         vehicles=round(sum(total)),
         byType={CLASSES[k]: round(total[k]) for k in range(4)},
+        # Reuse the existing indexed aggregate, including short samples that
+        # cannot be extrapolated. Count crossings, not distinct vehicles.
+        observed=sum(sum(row) for row in tally.values()),
+        sampledSeconds=round(sum(seconds.values()),1),
+        sampledCameras=len({camera for camera,hour in seconds}),
+        eligibleCameras=sum(not cam.get('skip') and not cam.get('external') for cam in cams),
+        measuredCameraHours=len(rate),
         cameras=len(per_camera),
         hours=screened,
         gaps=[h for h in range(24) if h not in screened],
