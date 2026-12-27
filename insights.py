@@ -108,3 +108,48 @@ def summary(path, camera):
         return _summary(path, camera, dt.datetime.now(WIB).replace(second=0, microsecond=0))
     finally:
         _reader.release()
+
+
+def hourly_normals(path, cameras, hour):
+    """Typical severity for this WIB hour across four preceding matching weekdays.
+
+    Use the existing covering index in short batches. No video thread or HTTP
+    request waits for this refresh. Each date has equal weight as in patterns().
+    """
+    start = dt.datetime.fromtimestamp(hour*3600, WIB)
+    dates = [start-dt.timedelta(weeks=i) for i in range(1, 5)]
+    result = {}
+    with closing(sqlite3.connect(path, timeout=.15)) as con:
+        con.execute('PRAGMA query_only=ON')
+        con.execute('PRAGMA cache_size=-512')
+        deadline = time.monotonic()+2
+        con.set_progress_handler(lambda: int(time.monotonic()>deadline), 5000)
+        for pos in range(0, len(cameras), 24):
+            batch = cameras[pos:pos+24]
+            marks = ','.join('?' for _ in batch)
+            query = f"""SELECT camera, level, count(*) FROM roads
+                        WHERE camera IN ({marks}) AND processed_wib>=? AND processed_wib<?
+                        GROUP BY camera,level"""
+            samples = defaultdict(list)
+            for date in dates:
+                daily = defaultdict(lambda: [0, 0])
+                params = [*batch, date.isoformat(), (date+dt.timedelta(hours=1)).isoformat()]
+                for camera, road, n in con.execute(query, params):
+                    if road in SCORE:
+                        daily[camera][0] += SCORE[road]*n
+                        daily[camera][1] += n
+                for camera, (score, count) in daily.items():
+                    samples[camera].append(score/count)
+            for camera, values in samples.items():
+                if len(values) >= 2:
+                    result[camera] = (level(sum(values)/len(values)), len(values))
+    return result
+
+
+def measured_road(road, observed, quality, normal):
+    """Only warn on a large difference supported by actual motion tracks."""
+    reading = dict(road, observed=round(observed, 2), quality=quality['score'])
+    if (normal and quality['score'] >= 60 and road['seconds'] >= 8 and road['tracks'] >= 4
+            and SCORE[road['level']]-SCORE[normal[0]] >= 2):
+        reading.update(usual=normal[0], days=normal[1])
+    return reading

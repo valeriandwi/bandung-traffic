@@ -359,3 +359,19 @@ body.siteOpen :is(#shortcuts,#quickPanel){display:none}
  #shortcuts svg{display:none}
  #trendBars small{font-size:.62rem}
 }
+
+/* Sample diagnostics sit beside the reading they describe. */
+#signalCard{margin:10px 0;background:#ffffff04;border:1px solid var(--border);border-radius:11px;overflow:hidden}
+.signalGrid{display:grid;grid-template-columns:1fr 1.15fr;padding:12px 0;line-height:1.35}
+.signalGrid>div{padding:0 12px;display:grid;grid-template-rows:subgrid;grid-row:span 3;row-gap:4px}
+.signalGrid>div+div{border-left:1px solid var(--border)}
+.signalGrid span,.signalGrid small{display:block;color:var(--m);font-size:.77rem}
+.signalGrid b{display:block;font-size:1rem}
+.signalGrid [data-tone=high]{color:#58e1af}
+.signalGrid [data-tone=mid]{color:#ffc474}
+.signalGrid [data-tone=low]{color:#ff9089}
+#unusual,#alertCount{font-size:.82rem;line-height:1.45;color:#ffaea0;padding:10px 12px;background:#ff795312}
+#unusual{border-bottom:1px solid #ff795330}
+#comparison{color:#e4cdc8;margin-top:2px}
+#alertCount{display:block;width:100%;margin-top:10px;white-space:normal;text-align:left;border:1px solid #ff795333}
+#alertCount:hover{background:#ff795326}

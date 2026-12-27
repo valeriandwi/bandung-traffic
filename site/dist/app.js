@@ -56,6 +56,7 @@ function rememberReadings(){
  for(const [i,r] of lastReadings)if(now-r.sourceTime>HISTORY_LIMIT)lastReadings.delete(i);
  for(const [key,r] of Object.entries(states)){
   const i=Number(key),previous=lastReadings.get(i);
+  if(r.quality?.reason==='frozen'){lastReadings.delete(i);continue}
   if(!r.counts||!Number.isFinite(r.sourceTime)||r.status==='unavailable')continue;
   const age=now-r.sourceTime;
   if(age< -10||age>HISTORY_LIMIT||r.sourceTime<previous?.sourceTime)continue;
@@ -287,18 +288,37 @@ async function call(path){
  if(!r.ok)throw Error('Request failed ('+r.status+')');
  return r
 }
-let latest='';
+let latest='',revision='',pollTimer,polling=false,failures=0;
+function applyStatus(s){
+ if(!s.states||s.version!==2||!Number.isFinite(s.now))throw Error('Invalid snapshot');
+ if(s.base){
+  if(s.base!==revision)throw Error('Missing snapshot');
+  for(const i of s.removed)delete states[i];
+  Object.assign(states,s.states)
+ }else states=s.states;
+ if(!s.base||s.queued)queued=new Set(s.queued);
+ revision=s.revision||'';
+ offset=s.now-Date.now()/1000;
+ passSeconds=s.passSeconds||0;
+ connected=true;updateAvailability()
+}
 async function refreshStatus(){
+ clearTimeout(pollTimer);
+ if(document.hidden||polling)return;
+ polling=true;
  try{
-  const s=await (await call('/status')).json();
-  if(!s.states||s.version!==2)throw Error();
-  offset=s.now-Date.now()/1000;
-  passSeconds=s.passSeconds||0;
-  states=s.states;queued=new Set(s.queued);connected=true;updateAvailability();
+  const path='/status?since='+encodeURIComponent(revision||'0');
+  applyStatus(await (await call(path)).json());
+  failures=0
  }catch{
-  states={};queued.clear();connected=false;
+  revision='';states={};queued.clear();connected=false;
+  failures=Math.min(4,failures+1)
  }finally{
-  setTimeout(refreshStatus,3000)
+  polling=false;
+  // One timer per visible tab. Idle dashboards and failing connections back off.
+  const slow=!!navigator.connection?.saveData||(!queued.size&&!Object.keys(states).length);
+  const interval=failures?Math.min(30000,3000*2**failures):slow?6000:3000;
+  if(!document.hidden)pollTimer=setTimeout(refreshStatus,interval)
  }
  rememberReadings();
  const sig=cams.map((_,i)=>{
@@ -326,6 +346,9 @@ async function start(){
   return {text,words:text.split(' ')};
  });
  Insights.init();
+ document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)clearTimeout(pollTimer);else refreshStatus()
+ });
  View.start();
  initMap().catch(()=>{hide('#notice',false);text('#notice',tr('load.err'))});
  refreshStatus();

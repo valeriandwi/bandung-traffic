@@ -45,6 +45,51 @@ const Insights=(()=>{
    },fail,{timeout:10000,maximumAge:60000,enableHighAccuracy:false})
   }catch{fail()}
  }
+ function unusual(c){
+  return connected&&c?.usual&&c.age<=300&&c.days>=2&&c.quality>=60&&c.tracks>=4&&c.seconds>=8
+ }
+ function signal(){
+  const row=reading(id),c=condition(id);
+  const frozen=states[id]?.quality?.reason==='frozen';
+  const q=frozen?states[id].quality:row.quality;
+  const panel=$('#signalCard');
+  panel.hidden=!!cams[id].external||(!q&&!c);
+  if(panel.hidden)return;
+  const quality=$('#qualityValue'),confidence=$('#confidenceValue');
+  quality.textContent=q?q.score+' / 100':'—';
+  quality.dataset.tone=!q?'none':q.score>=75?'high':q.score>=45?'mid':'low';
+  text('#qualityReason',q?tr(`signal.${q.reason}`):tr('signal.none'));
+  const score=c?.quality??q?.score;
+  let tone='none',reason=tr('signal.none');
+  if(!frozen&&c?.volume)reason=tr('signal.volume');
+  else if(!frozen&&c){
+   tone='low';
+   if(!connected||c.age>300)reason=tr('signal.old');
+   else if(score==null||score<45)reason=tr('signal.weak');
+   else if(c.seconds<6||c.tracks<3)reason=tr('signal.sparse');
+   else{
+    tone=!c.held&&c.age<=FRESH&&score>=75&&c.seconds>=10&&c.tracks>=6?'high':'mid';
+    reason=tr('signal.track',{n:c.tracks,s:Math.round(c.seconds)})
+   }
+  }
+  confidence.dataset.tone=tone;
+  confidence.textContent=tone==='none'?'—':tr(`signal.${tone}`);
+  text('#confidenceReason',reason);
+  const alert=unusual(c);
+  hide('#unusual',!alert);
+  if(alert)text('#comparison',tr('signal.normal',{level:roadKey[c.usual][0],n:c.days,age:ago(c.age)}))
+ }
+ function alerts(){
+  if(!connected)return [];
+  const rows=[];
+  for(const key of Object.keys(states)){
+   const i=Number(key);
+   if(!cams[i]||!inRegion(i))continue;
+   const c=condition(i);
+   if(unusual(c))rows.push({i,c})
+  }
+  return rows.sort((a,b)=>b.c.observed-a.c.observed)
+ }
  function hotspots(){
   const jams=[];
   for(let i=0;i<cams.length;i++){
@@ -67,6 +112,8 @@ const Insights=(()=>{
   }else if(mode==='favorites'){
    rows=[...saved].reverse().map(i=>({i}));
    note=localOnly?'fav.temp':rows.length?'fav.note':'fav.empty'
+  }else if(mode==='alerts'){
+   rows=alerts();note=rows.length?'signal.note':'signal.empty'
   }else{
    rows=hotspots();note=rows.length?'hot.note':'hot.empty'
   }
@@ -82,10 +129,11 @@ const Insights=(()=>{
    }
    if(box.children[j]!==b)box.insertBefore(b,box.children[j]||null);
    const c=condition(i),v=trafficAt(i),off=offline(i);
-   const metric=mode==='hotspots'||roadMode?c:null;
+   const metric=mode==='hotspots'||mode==='alerts'||roadMode?c:null;
    const status=off?tr('offline'):metric?metric.text:v.rate!==null?tr('rate.short',{n:v.rate}):tr('no.estimate');
    const age=metric?ago(metric.age):!off&&v.rate!==null?ago(currentTime()-reading(i).sourceTime):'';
-   const details=[m!=null?Landmarks.distance(m,lang):'',mode==='hotspots'?title(i):'',age];
+   const flag=mode==='alerts'?tr('signal.normal',{level:roadKey[c.usual][0],n:c.days,age}):unusual(c)?tr('signal.alert'):'';
+   const details=[flag,m!=null?Landmarks.distance(m,lang):'',mode==='hotspots'?title(i):'',mode==='alerts'?'':age];
    b.querySelector('strong').textContent=mode==='hotspots'?streetName(i):title(i);
    b.querySelector('small').textContent=details.filter(Boolean).join(' · ');
    b.querySelector('b').textContent=status;
@@ -114,6 +162,12 @@ const Insights=(()=>{
    text('#quickTitle',tr(mode));showList()
   }
   if(overview&&!site)text('#sheetTitle',active?tr(mode):$('#scope').textContent);
+  if(!overview)signal();
+  else if(!active&&connected&&panelOpen()&&!site){
+   const n=alerts().length;
+   hide('#alertCount',!n);
+   if(n)text('#alertCount',tr('signal.alerts',{n}))
+  }else hide('#alertCount',true);
   updateHistory(overview)
  }
 
@@ -220,6 +274,7 @@ const Insights=(()=>{
    if(e.key===key||e.key===null){restore();render();if(!$('.dropdown').hidden)list()}
   });
   for(const b of buttons)b.onclick=()=>select(b.dataset.quick);
+  $('#alertCount').onclick=()=>select('alerts');
   $('#quickClose').onclick=()=>select('');
   $('#retryLocation').onclick=locate;
   const fmt=new Intl.DateTimeFormat(lang,{weekday:'long',timeZone:'UTC'});

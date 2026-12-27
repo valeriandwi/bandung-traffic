@@ -6,6 +6,7 @@ import os
 import random
 import threading
 import time
+from pathlib import Path
 
 FRESH=45
 # A background turn keeps a feed until this much video is analyzed, the minimum the map needs for a rate.
@@ -28,9 +29,25 @@ CPU_SHARE=.5
 SLOT_MEMORY=90*1024**2
 MAX_SLOTS=16
 
-def capacity(count,workers=None,cores=None,available=None):
+def small_memory():
+    """Account for both guest RAM and a smaller Linux container limit."""
+    limits=[]
+    try:
+        limits.append(os.sysconf('SC_PAGE_SIZE')*os.sysconf('SC_PHYS_PAGES'))
+    except (AttributeError,ValueError,OSError):
+        pass
+    for name in ('/sys/fs/cgroup/memory.max','/sys/fs/cgroup/memory/memory.limit_in_bytes'):
+        try:
+            limits.append(int(Path(name).read_text()))
+        except (OSError,ValueError):
+            pass
+    return any(0<n<=2*1024**3 for n in limits)
+
+
+def capacity(count,workers=None,cores=None,available=None,small=False):
     if count==0:return 0
     if workers is not None:return max(0,min(count,workers))
+    if small:return 1
     cores=cores or os.cpu_count() or 2
     limit=MAX_SLOTS
     if available is None:
@@ -54,9 +71,11 @@ def holdable(row,now):
     return -10<=now-ts<=HOLD
 
 def jam(row,now):
-    """How much a feed's last congestion level asks for an early return: 0 moving or unknown, 1 slow, 2 heavy or stopped."""
+    """Revisit strong motion evidence sooner. Volume alone never earns a priority turn."""
     road=(row or {}).get('road')
-    if not road or now-road.get('observed',-1e18)>Rotation.JAM_AGE:return 0
+    if not road or not -10<=now-road.get('observed',-1e18)<=Rotation.JAM_AGE:return 0
+    if road.get('quality',100)<45:return 0
+    if road.get('usual') and road.get('level') in ('heavy','stopped'):return 3
     return {'slow':1,'heavy':2,'stopped':2}.get(road.get('level'),0)
 
 def carry_road(old,now):
@@ -143,10 +162,9 @@ class Rotation:
     PROBE-1 passes, so it is probed at least once every PROBE passes and comes back on
     its own, without taking slot time from live feeds while it is down.
 
-    Every EXTRA-th turn goes to a congested road instead, the longest unseen first, with
-    heavy and stopped roads counted as waiting twice as long. The ring then skips a road it
-    already saw this pass. At least five out of eight turns are reserved for the
-    ring when healthy cameras are ready. Actual pass time depends on slot capacity.
+    Every EXTRA-th turn can prioritize a measured slowdown or a road that
+    usually jams in this hour. The ring skips sites already served this pass.
+    At least five out of eight turns are reserved for the ring when healthy cameras are ready. Actual pass time depends on slot capacity.
     """
     # The normal ring remains the fallback. Check failed playlists separately
     # so a single decoder need not wait eight city-wide passes to see a recovery.
@@ -170,6 +188,9 @@ class Rotation:
         self.later={}
         self.seen={}
         self.jams={}
+        self.jam_until={}
+        # Replaced atomically by the existing maintenance thread each hour.
+        self.normals=(None,{})
         self.extra=set()
         self.turns=0
         self.checks={}
@@ -210,8 +231,31 @@ class Rotation:
         self.revisited.clear()
         self.passes+=1
         self.cursor=0
+
+    def normal(self, i, timestamp):
+        hour,values=self.normals
+        return values.get(i) if hour==int(timestamp//3600) else None
+
+    def priority(self, free, now):
+        # The quota is fixed. Live incidents outrank expected peaks. Remove
+        # stale priority even when more cameras are due than we can revisit.
+        for i in list(self.jams):
+            if now>=self.jam_until[i]:
+                del self.jams[i]
+                del self.jam_until[i]
+        due=[i for i in self.jams if now-self.seen.get(i,now)>=self.AGAIN and free(i)]
+        if due:
+            return max(due,key=lambda i:(now-self.seen[i])*self.jams[i])
+        hour,values=self.normals
+        if hour!=int(time.time()//3600):return None
+        # Bring unvisited peak-hour roads forward, then revisit at most once
+        # per ten minutes. All other slots keep advancing the normal ring.
+        peak=(i for i,(level,_) in values.items() if level in ('heavy','stopped')
+              and now-self.seen.get(i,-1e18)>=600 and free(i))
+        return min(peak,key=lambda i:self.seen.get(i,-1e18),default=None)
+
     def take(self,ready):
-        """Next camera that is free, not resting and ready(i): a congested road on every EXTRA-th turn, else ring order. None if none is."""
+        """Next camera that is free, not resting and ready(i): adaptive priority on every EXTRA-th turn, else ring order. None if none is."""
         now=self.clock()
         free=lambda i:i not in self.busy and not self.resting(i) and self.later.get(i,0)<=now and ready(i)
         i=None
@@ -223,8 +267,8 @@ class Rotation:
                 self.last_recovery=self.turns
                 self.revisited.add(i)
         if i is None and (self.turns+1)%self.EXTRA==0:
-            due=[k for k in self.jams if now-self.seen[k]>=self.AGAIN and free(k)]
-            i=max(due,key=lambda k:(now-self.seen[k])*self.jams[k],default=None)
+            i=self.priority(free,now)
+            if i is not None:self.revisited.add(i)
         if i is None:i=self.next(free)
         if i is None:return None
         self.turns+=1
@@ -247,16 +291,19 @@ class Rotation:
         for i,n in failures.items():
             if i in self.order and n>0:
                 self.failed(i,n)
-    def done(self,i,ok,delay=0,jam=0):
+    def done(self,i,ok,delay=0,jam=0,age=0):
         self.busy.discard(i)
         self.jams.pop(i,None)
+        self.jam_until.pop(i,None)
         if ok:
             self.checks.pop(i,None)
             self.check_delay.pop(i,None)
             self.failures.pop(i,None)
             self.rest.pop(i,None)
             self.later[i]=self.clock()+max(0,delay)
-            if jam:self.jams[i]=jam
+            if jam:
+                self.jams[i]=jam
+                self.jam_until[i]=self.clock()+self.JAM_AGE-max(0,age)
             return
         self.failed(i,self.failures.get(i,0)+1)
     def report(self):
@@ -336,6 +383,8 @@ class CameraPool:
                 delayed=note in ('Decode falling behind','Delayed segment','Stale source')
                 retry=e['state'].get(i,{}).get('status')=='unavailable'
                 e['state'][i]=dict(status='delayed' if delayed and not retry else 'unavailable',message=note,stamp=e['stamp'](),mode='parallel')
+                if note=='Frozen video':
+                    e['state'][i]['quality']=dict(score=0,reason='frozen')
             raise
         finally:
             with e['LOCK']:
@@ -377,7 +426,10 @@ class CameraPool:
                 pass
             finally:
                 self.ended[i]=time.monotonic()
-                self.rotation.done(i,ok,delay,jam(self.env['state'].get(i),time.time()))
+                row=self.env['state'].get(i) or {}
+                now=time.time()
+                age=now-(row.get('road') or {}).get('observed',now)
+                self.rotation.done(i,ok,delay,jam(row,now),age)
                 # Passes advance quickly during a widespread outage. Limit real
                 # decoder retries even when there is no healthy video to pace us.
                 if not ok and self.rotation.failures[i]>=2:

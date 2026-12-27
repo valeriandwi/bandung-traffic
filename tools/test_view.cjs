@@ -11,7 +11,10 @@ async function check(lang,route,width=390){
  let clipboard=''
  const now=Date.now()/1000
  const row=age=>({status:age<=45?'recent':'held',sourceTime:now-age,counts:[2,3,0,0,1,0,0,0],seconds:13,road:{level:'moving',observed:now-age,tracks:8,seconds:12,queued:0}})
- const status={now,version:2,queued:[47,48],passSeconds:1800,states:{47:row(20),48:row(660),49:{status:'unavailable'},50:row(950),51:{status:'unavailable',videoAvailable:true}}}
+ const status={now,revision:'first',version:2,queued:[47,48],passSeconds:1800,states:{47:row(20),48:row(660),49:{status:'unavailable'},50:row(950),51:{status:'unavailable',videoAvailable:true}}}
+ const polls=[]
+ status.states[47].quality={score:85,reason:'clear'}
+ status.states[48].quality={score:52,reason:'dark'}
  const cameras=JSON.parse(read('cameras.json'))
  w.localStorage.setItem('atlas-favorites','[48,999999]')
  let historyCalls=0,fixes=0,deny=false
@@ -27,7 +30,12 @@ async function check(lang,route,width=390){
    historyCalls++;assert.equal(url,'/insights?camera=48')
    return {ok:true,json:async()=>historyData}
   }
-  return {ok:true,json:async()=>url==='/status'?status:JSON.parse(read(url))}
+  if(url.startsWith('/status?since=')){
+   polls.push(url)
+   if(url.endsWith('=first'))return {ok:true,json:async()=>({now,version:2,revision:'second',base:'first',states:{47:{...row(1),road:null,quality:{score:40,reason:'dark'}}},removed:[49]})}
+   return {ok:true,json:async()=>status}
+  }
+  return {ok:true,json:async()=>JSON.parse(read(url))}
  }
  Object.defineProperty(w.navigator,'clipboard',{value:{writeText:async (t)=>{clipboard=t}}})
  w.innerWidth=width;w.innerHeight=844
@@ -47,14 +55,14 @@ async function check(lang,route,width=390){
  const append=d.head.append.bind(d.head)
  d.head.append=script=>{loaded.push(script.getAttribute('src'));append(script);if(script.onload)queueMicrotask(()=>script.onerror(new Error('3D unavailable in test')))}
  w.console.warn=err=>{if(err?.message!=='3D unavailable in test')throw err}
- w.eval(js+'\nwindow.test={render,getId:()=>id,select:choose,getMap:()=>flat,place:()=>visitSite(sites[0])}')
+ w.eval(js+'\nwindow.test={render,refreshStatus,states:()=>states,getId:()=>id,select:choose,getMap:()=>flat,place:()=>visitSite(sites[0])}')
  await tick(60)
  const U=w.test,txt=s=>$(s).textContent
  console.log(lang,width,route)
  assert(U.getMap(),'missing map '+txt('#notice'))
  assert.deepEqual(loaded,route.includes('lite=1')?[]:['maplibre-gl.js','landmark3d.js','vehicles.js'])
  assert.equal($('#notice').hidden,route.includes('lite=1'))
- assert.equal(txt('.version'),'v1.3')
+ assert.equal(txt('.version'),'v1.4')
  assert.equal(fixes,0);assert.equal(historyCalls,0)
  assert.deepEqual(JSON.parse(w.localStorage.getItem('atlas-favorites')),[cameras[48].id])
  if(route.includes('camera=invalid')){
@@ -83,6 +91,9 @@ async function check(lang,route,width=390){
   assert.deepEqual([...d.querySelectorAll('#quickList button')].map(b=>b.dataset.i),['48','47'])
   $('#quickList button').click()
   assert.equal(U.getId(),48);assert.equal(historyCalls,0)
+  assert.equal($('#confidenceValue').dataset.tone,'low')
+  assert.equal(txt('#qualityValue'),'52 / 100')
+  assert($('#unusual').hidden)
   $('#insights').open=true;await tick(20)
   assert.equal(historyCalls,1)
   assert.equal($('#trendBars').children.length,6)
@@ -92,10 +103,31 @@ async function check(lang,route,width=390){
   $('#patternDay').value='2';$('#patternDay').onchange()
   assert(!$('#patternGrid button:enabled'))
   U.render();assert.equal(historyCalls,1)
+  Object.assign(status.states[47].road,{usual:'moving',days:3,quality:85})
   U.select(47)
+  assert.equal($('#confidenceValue').dataset.tone,'high')
+  assert(!$('#unusual').hidden)
   assert(!$('#insights').open);assert($('#historyContent').hidden)
   $('#backToReadings').click();$('#quickClose').click()
   assert(!$('#network').hidden&&!$('#overview').hidden)
+  assert(!$('#alertCount').hidden)
+  $('#alertCount').click()
+  assert.equal($('#quickList').children.length,1)
+  assert.equal($('#quickList button').dataset.i,'47')
+  $('#quickList button').click()
+  const before=polls.length
+  Object.defineProperty(d,'hidden',{value:true,configurable:true})
+  d.dispatchEvent(new w.Event('visibilitychange'))
+  await U.refreshStatus()
+  assert.equal(polls.length,before)
+  Object.defineProperty(d,'hidden',{value:false,configurable:true})
+  d.dispatchEvent(new w.Event('visibilitychange'))
+  await tick(20)
+  assert.equal(polls.at(-1),'/status?since=first')
+  assert(!U.states()[49]);assert(U.states()[48])
+  assert.equal(txt('#qualityValue'),'40 / 100')
+  assert.equal($('#confidenceValue').dataset.tone,'none')
+  assert($('#unusual').hidden)
   return
  }
  if(route.includes('landmark=')){

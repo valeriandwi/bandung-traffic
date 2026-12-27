@@ -8,6 +8,8 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 import mimetypes
 import playback, rotation_model, insights
+from quality import FrameQuality
+from status_feed import StatusFeed
 import riders, regional, calibrate, twowheel, congestion, live, daily
 import cv2
 import numpy as np
@@ -598,6 +600,7 @@ def segments(i,mode,model,external=None,sink=None):
     if rotation is None:check_bikes=verifier
     tracker=Antapani(getattr(model,'profile','original')) if calibrated else learner(i,gate) if learning else Counter(gate or DEFAULT,rotation=rotation)
     motion=congestion.Movement(spots=parked_spots(i,mode))
+    camera_quality=FrameQuality() if mode=='parallel' else None
     window=live.Window()
     candidate=None
     last_fit=0
@@ -614,6 +617,7 @@ def segments(i,mode,model,external=None,sink=None):
         gap=0 if last is None else max(0,seq-last-1)
         if last is not None and (seq!=last+1 or time.time()-previous_end>live.FRESH):
             if mode=='parallel':
+                camera_quality=FrameQuality()
                 tracker=Antapani(getattr(model,'profile','original')) if calibrated else learner(i,gate) if learning else Counter(gate or DEFAULT,rotation=rotation)
                 elapsed=0.
                 last_fit=0
@@ -664,6 +668,10 @@ def segments(i,mode,model,external=None,sink=None):
                         if calibrated or learning:lift=False
                         motion.night=night
                         if not calibrated:tracker.night=night
+                    quality=camera_quality.sample(frame,elapsed) if camera_quality else None
+                    if quality and quality['reason']=='frozen':
+                        # Discard this segment before inserting its counts or level.
+                        raise ValueError('Frozen video')
                     decoded+=1
                     if fast:
                         hits=fast.step(model,check_bikes,frame,rate,False,None if learning else tracker.near_gate,
@@ -686,13 +694,17 @@ def segments(i,mode,model,external=None,sink=None):
                     road=None
                     if not learning:
                         road=motion.step(elapsed,tracker.gates[0] if calibrated else tracker,frame)
-                        if road:road=measured={**road,'observed':round(source_time,2)}
+                        if road and quality:
+                            normal=pool.rotation.normal(i,source_time) if pool else None
+                            road=measured=insights.measured_road(road,source_time,quality,normal)
+                        elif road:road=measured={**road,'observed':round(source_time,2)}
                         # Until this turn has enough tracks, keep the camera's last congestion estimate.
                         else:road=live.carry_road(state.get(i),time.time())
                     window_seconds,window_counts=window.sample(source_time,tracker.counts,(n-last_sample)/fps)
                     last_sample=n
                     with LOCK:
                         state[i]=dict(detectorStride=fast.stride if fast else 1,windowSeconds=window_seconds,windowCounts=None if learning else window_counts,road=road,sourceTime=round(source_time,2),status='tracking' if mode=='server' else 'sampling',stamp=stamp(),seconds=round(elapsed,1),counts=None if learning else tracker.counts.copy(),mode=mode,gate=gate,profile=profile,tracks=len(tracker.evidence) if learning else 0)
+                        if quality:state[i]['quality']=quality
             finally:
                 cap.release()
                 if decoded:del frame
@@ -746,7 +758,7 @@ PAGES={'/':'atlas.html','/atlas':'atlas.html'}
 
 
 def public_status(rows, now, *, rotation=False):
-    fields=('status','counts','seconds','road','stamp','sourceTime','age')
+    fields=('status','counts','seconds','road','stamp','sourceTime','age','quality')
     # Measured cameras can also be waiting for their next scheduled turn.
     queued=[i for i in direct_ids if rows.get(i,{}).get('status') in
             (None,'queued','held','recent','sampled')] if rotation else []
@@ -763,6 +775,15 @@ def public_status(rows, now, *, rotation=False):
     if rotation and pool and pool.rotation.last_pass is not None:
         result['passSeconds']=round(pool.rotation.last_pass)
     return result
+
+
+feed=StatusFeed()
+
+def dashboard_snapshot():
+    with LOCK:
+        now=time.time()
+        rows=live.clean(state,now)
+    return public_status(rows,now,rotation=rotating and active())
 
 
 # The limit for sending a whole reply. It covers the whole send, so a slow reader gets longer than a quiet client does.
@@ -817,10 +838,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed() and not (self.static(path) and self.host_allowed()):return self.send(code=403)
         if path=='/status':
             if self.headers.get('Sec-Fetch-Dest','empty')=='empty':heartbeat=time.monotonic()
-            with LOCK:
-                now=time.time()
-                rows=live.clean(state,now)
-            return self.send(public_status(rows,now,rotation=rotating and active()))
+            since=parse_qs(urlsplit(self.path).query).get('since')
+            if since:return self.send(feed.response(since[0],dashboard_snapshot))
+            return self.send(dashboard_snapshot())
         if path=='/insights':
             query=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
             cameras=query.get('camera',[])
@@ -863,6 +883,15 @@ def stopped(*_):raise KeyboardInterrupt
 
 def saver():
     while True:
+        # Bootstrap history on the existing maintenance thread. A failed read
+        # leaves the regular ring running and is retried after the next save.
+        hour=int(time.time()//3600)
+        if pool and pool.rotation.normals[0]!=hour:
+            try:
+                values=insights.hourly_normals(history,direct_ids,hour)
+                pool.rotation.normals=(hour,values)
+            except sqlite3.Error as ex:
+                print('Hourly history unavailable:',ex,flush=True)
         time.sleep(30)
         try:save()
         except Exception as ex:print('Could not save readings:',ex,flush=True)
@@ -873,7 +902,7 @@ def main():
     ap.add_argument('--database',type=Path,default=history,help='SQLite history and calibration file (default: counts.sqlite in this folder)')
     ap.add_argument('--detector',choices=DETECTORS,default='fast',help='Image size for vehicle detection')
     ap.add_argument('--open',action='store_true')
-    ap.add_argument('--workers',type=int,help='Background decoder slots. Default uses CPU and memory capacity. Zero runs the live player without counting.')
+    ap.add_argument('--workers',type=int,help='Background decoder slots. Default uses one slot on hosts with up to 2 GiB RAM, else CPU and memory capacity. Zero runs the live player without counting.')
     ap.add_argument('--while-open',action='store_true',help='Pause after 25 seconds without a connected dashboard')
     ap.add_argument('--fleet-dir',type=Path,help='Optional shared folder for multi-machine counts')
     ap.add_argument('--camera',type=int,help='Initial camera for --open only')
@@ -885,7 +914,8 @@ def main():
                     help='Collect feature samples and train small classifiers alongside fast rotation')
     opts=ap.parse_args()
     HW_DECODE=opts.hw_decode
-    regional.SMALL_STREAMS=opts.small_streams
+    small=live.small_memory()
+    regional.SMALL_STREAMS=opts.small_streams or small
     if opts.dense:
         BACKGROUND_RATE=DENSE_RATE
         live.BACKGROUND_STRIDE=DENSE_STRIDE
@@ -893,7 +923,7 @@ def main():
     if opts.camera is not None and not 0<=opts.camera<len(CAM):ap.error('Invalid camera index')
     history=opts.database
     if opts.workers is not None and not 0<=opts.workers<=len(direct_ids):ap.error('Invalid background slot count')
-    slots=live.capacity(len(direct_ids),opts.workers)
+    slots=live.capacity(len(direct_ids),opts.workers,small=small)
     fleet_mode=bool(opts.fleet_dir)
     if fleet_mode:slots=0
     rotating=slots>0

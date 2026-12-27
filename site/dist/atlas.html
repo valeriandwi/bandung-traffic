@@ -5,7 +5,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36' fill='none' stroke='%23ffee24' stroke-width='4'%3E%3Cpath d='M2 29 15 6h6L8 29zm13 0L25 12l9 17H22l4-7'/%3E%3C/svg%3E">
  <link rel="stylesheet" href="maplibre-gl.css"><link rel="stylesheet" href="leaflet.css"><link rel="stylesheet" href="MarkerCluster.css"><link rel="stylesheet" href="styles.css">
 </head><body>
-<header><div class="brand"><svg width="35" height="35" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="4"><path d="M2 29 15 6h6L8 29zm13 0L25 12l9 17H22l4-7"/></svg>Bandung<span data-i="atlas.name">Atlas Lalu Lintas</span><small class="version">v1.3</small></div>
+<header><div class="brand"><svg width="35" height="35" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="4"><path d="M2 29 15 6h6L8 29zm13 0L25 12l9 17H22l4-7"/></svg>Bandung<span data-i="atlas.name">Atlas Lalu Lintas</span><small class="version">v1.4</small></div>
 <div class="group"><time id="clock"></time><div class="lang" role="group" data-i-aria="lang.aria"><button data-lang="id">ID</button><button data-lang="en">EN</button></div><button id="landmarkOpen" class="circle wide" disabled popovertarget="landmarkMenu" data-i-aria="landmarks.open" data-i-title="landmarks.open"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true"><path d="M2 9h20L12 3zM5 12v6m5-6v6m4-6v6m5-6v6M2 21h20"/></svg><span data-i="landmarks">Ikon kota</span></button><button id="dailyOpen" class="circle wide" data-i="daily">Harian</button><button id="help" data-i-aria="help.aria" class="circle">?</button></div></header>
 <nav id="landmarkMenu" popover data-i-aria="landmarks.title"><strong data-i="landmarks.title"></strong></nav>
 <main><div id="landmarkTags" role="group" data-i-aria="landmarks.title"></div><div id="map" data-i-aria="map.aria"></div><div id="mapTags" role="group" data-i-aria="tags.aria"></div><div id="notice" role="status" hidden></div>
@@ -54,6 +54,7 @@
   <div id="sampleBreakdown"></div>
  </div>
  <p id="capacity"></p>
+ <button id="alertCount" hidden></button>
 </section>
 <section id="overview">
  <label data-i="latest">Bacaan terbaru</label>
@@ -77,6 +78,13 @@
 <section id="roadCard" hidden data-i-aria="road.card.aria">
 <div class="roadHead"><strong id="roadLevel"></strong><span id="roadTime"></span></div>
 <div id="roadName"></div><div id="roadDetail"></div></section>
+<section id="signalCard" hidden data-i-aria="signal.title">
+ <div id="unusual" hidden><strong data-i="signal.alert"></strong><div id="comparison"></div></div>
+ <div class="signalGrid">
+  <div><span data-i="signal.quality"></span><b id="qualityValue"></b><small id="qualityReason"></small></div>
+  <div><span data-i="signal.confidence"></span><b id="confidenceValue"></b><small id="confidenceReason"></small></div>
+ </div>
+</section>
 <details id="insights" hidden>
  <summary data-i="insights"></summary>
  <div class="insightBody">
@@ -131,6 +139,7 @@
 <dialog id="data" aria-labelledby="dataTitle"><div class="row"><h2 id="dataTitle" data-i="data.title">Tentang data</h2><button id="dataClose" data-i="close">Tutup</button></div>
 <h3 data-i="data.sampling.h"></h3><p data-i="data.sampling"></p>
 <h3 data-i="data.status.h"></h3><p data-i="data.status"></p>
+<h3 data-i="signal.title"></h3><p data-i="signal.help"></p>
 <h3 data-i="data.map.h"></h3><p data-i="data.map.age"></p><p data-i="data.map.light"></p><button id="dataHelp" data-i="data.help">Buka bantuan</button>
 <h3 data-i="data.offline.h"></h3><p data-i="data.offline"></p>
 <h3 data-i="data.counts.h"></h3><p data-i="data.counts"></p>
