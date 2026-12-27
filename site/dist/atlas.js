@@ -45,7 +45,6 @@ function updateAvailability(){
 }
 const OFFLINE_ICON='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.5" fill="#24272b" stroke="#08090a" stroke-width="2"/><circle cx="12" cy="12" r="9.3" fill="none" stroke="#959da6" stroke-width=".9"/><path d="M6.4 9.4h7.6v5.2H6.4zM14.6 11.2l3.2-1.9v5.4l-3.2-1.9z" fill="#d3d7dc"/><path d="M6.6 6.6l10.8 10.8" stroke="#08090a" stroke-width="3.4" stroke-linecap="round"/><path d="M6.6 6.6l10.8 10.8" stroke="#ff7069" stroke-width="1.8" stroke-linecap="round"/></svg>');
 const hoverText=i=>offline(i)?tr('cam.unavailable'):null;
-const yellowRoads=['match',['get','class'],['motorway','trunk','primary','secondary'],'#fff21b',['tertiary','minor'],'#c4ae1c','#68632c'];
 const neutralRoads=['match',['get','class'],['motorway','trunk','primary','secondary'],'#858b91',['tertiary','minor'],'#60656a','#383d41'];
 const mapStyle={version:8,glyphs:'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',light:{anchor:'viewport',color:'#fff',intensity:.62,position:[1.3,205,40]},
 sources:{city:{type:'vector',url:'https://tiles.openfreemap.org/planet'}},
@@ -157,7 +156,6 @@ async function initMap(){
  clearTimeout(timeout);
  ready=true;$('#notice').hidden=true;map.on('move',scheduleTags);scheduleTags();
  setupRoads();
- map.setPaintProperty('roads','line-color',roadMode?neutralRoads:yellowRoads);
  // MapLibre drops custom layers on context loss. Restore the original order below street names and markers.
  const custom=[Vehicles.layer,Landmarks.layer(),Landmark3D.layer(sites,()=>view3)];
  for(const layer of custom)map.addLayer(layer);
@@ -574,7 +572,6 @@ function setLayer(next){
   btn.classList.toggle('on',btn.dataset.layer===next);btn.setAttribute('aria-pressed',String(btn.dataset.layer===next))
  }
  hide('#roadLegend',!roadMode);hide('#countLegend',roadMode);
- if(ready)map.setPaintProperty('roads','line-color',roadMode?neutralRoads:yellowRoads);
  if(flat)$('#map').classList.toggle('neutralBase',roadMode);
  // The legend tags are hidden in Volume mode, so their filter goes too.
  if(!roadMode)statuses=[];
