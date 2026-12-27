@@ -206,5 +206,5 @@ const View=(()=>{
   restore();
   addEventListener('popstate',restore)
  }
- return {lite,load3D,link,start,mapReady,present,minimize,resize,layers,nearby}
+ return {expand:()=>settle('full'),lite,load3D,link,start,mapReady,present,minimize,resize,layers,nearby}
 })();

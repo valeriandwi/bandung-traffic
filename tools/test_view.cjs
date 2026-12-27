@@ -12,7 +12,23 @@ async function check(lang,route,width=390){
  const now=Date.now()/1000
  const row=age=>({status:age<=45?'recent':'held',sourceTime:now-age,counts:[2,3,0,0,1,0,0,0],seconds:13,road:{level:'moving',observed:now-age,tracks:8,seconds:12,queued:0}})
  const status={now,version:2,queued:[47,48],passSeconds:1800,states:{47:row(20),48:row(660),49:{status:'unavailable'},50:row(950),51:{status:'unavailable',videoAvailable:true}}}
- w.fetch=async url=>({ok:true,json:async()=>url==='/status'?status:JSON.parse(read(url))})
+ const cameras=JSON.parse(read('cameras.json'))
+ w.localStorage.setItem('atlas-favorites','[48,999999]')
+ let historyCalls=0,fixes=0,deny=false
+ const historyData={camera:48,weekday:0,end:'08:00',patterns:[{day:0,hour:8,days:3,level:'slow'}],
+  trend:Array.from({length:6},(_,i)=>({time:'07:'+i+'0',rate:i?i*4:null,seconds:i?15:0,level:i===5?'heavy':i===4?'slow':null}))}
+ w.navigator.geolocation={getCurrentPosition(ok,error){
+  fixes++
+  if(deny)return error({code:1})
+  ok({coords:{latitude:Number(cameras[48].lat),longitude:Number(cameras[48].lng)}})
+ }}
+ w.fetch=async url=>{
+  if(url.startsWith('/insights?')){
+   historyCalls++;assert.equal(url,'/insights?camera=48')
+   return {ok:true,json:async()=>historyData}
+  }
+  return {ok:true,json:async()=>url==='/status'?status:JSON.parse(read(url))}
+ }
  Object.defineProperty(w.navigator,'clipboard',{value:{writeText:async (t)=>{clipboard=t}}})
  w.innerWidth=width;w.innerHeight=844
  w.HTMLDialogElement.prototype.showModal=function(){this.open=true}
@@ -31,16 +47,55 @@ async function check(lang,route,width=390){
  const append=d.head.append.bind(d.head)
  d.head.append=script=>{loaded.push(script.getAttribute('src'));append(script);if(script.onload)queueMicrotask(()=>script.onerror(new Error('3D unavailable in test')))}
  w.console.warn=err=>{if(err?.message!=='3D unavailable in test')throw err}
- w.eval(js+'\nwindow.test={getId:()=>id,select:choose,getMap:()=>flat,place:()=>visitSite(sites[0])}')
+ w.eval(js+'\nwindow.test={render,getId:()=>id,select:choose,getMap:()=>flat,place:()=>visitSite(sites[0])}')
  await tick(60)
  const U=w.test,txt=s=>$(s).textContent
  console.log(lang,width,route)
  assert(U.getMap(),'missing map '+txt('#notice'))
  assert.deepEqual(loaded,route.includes('lite=1')?[]:['maplibre-gl.js','landmark3d.js','vehicles.js'])
  assert.equal($('#notice').hidden,route.includes('lite=1'))
+ assert.equal(txt('.version'),'v1.3')
+ assert.equal(fixes,0);assert.equal(historyCalls,0)
+ assert.deepEqual(JSON.parse(w.localStorage.getItem('atlas-favorites')),[cameras[48].id])
  if(route.includes('camera=invalid')){
   assert($('#cameraDetail').hidden)
   assert(!$('#overview').hidden)
+  $('[data-quick=favorites]').click()
+  assert.equal($('#quickList button').dataset.i,'48')
+  $('#quickList button').click()
+  assert.equal($('#save').getAttribute('aria-pressed'),'true')
+  $('#save').click()
+  assert.equal(w.localStorage.getItem('atlas-favorites'),'[]')
+  $('#backToReadings').click();assert(!$('#quickList button'))
+  $('[data-quick=nearMe]').click()
+  assert.equal(fixes,1)
+  assert($('#quickList button[data-i="48"]'))
+  assert($('#quickList').children.length<=12)
+  assert(!w.location.search.includes(cameras[48].lat))
+  deny=true;$('#retryLocation').click()
+  assert(!$('#quickList button'));assert(!$('#retryLocation').hidden)
+  assert(txt('#quickNote').includes(lang==='en'?'Allow':'Izinkan'))
+  status.states[47].road.level='heavy'
+  status.states[48].road.level='stopped'
+  status.states[50].road.level='stopped' // expired
+  U.render()
+  $('[data-quick=hotspots]').click()
+  assert.deepEqual([...d.querySelectorAll('#quickList button')].map(b=>b.dataset.i),['48','47'])
+  $('#quickList button').click()
+  assert.equal(U.getId(),48);assert.equal(historyCalls,0)
+  $('#insights').open=true;await tick(20)
+  assert.equal(historyCalls,1)
+  assert.equal($('#trendBars').children.length,6)
+  assert.equal($('#patternGrid').children.length,24)
+  assert.equal($('#patternGrid button:enabled').textContent,'08')
+  assert(txt('#trendDirection').includes(lang==='en'?'Worsening':'Makin macet'))
+  $('#patternDay').value='2';$('#patternDay').onchange()
+  assert(!$('#patternGrid button:enabled'))
+  U.render();assert.equal(historyCalls,1)
+  U.select(47)
+  assert(!$('#insights').open);assert($('#historyContent').hidden)
+  $('#backToReadings').click();$('#quickClose').click()
+  assert(!$('#network').hidden&&!$('#overview').hidden)
   return
  }
  if(route.includes('landmark=')){

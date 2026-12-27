@@ -1,7 +1,7 @@
 'use strict';
 let queued=new Set(),passSeconds=0;
 let id=0,states={},cams=[],connected=false,filter='all',offset=0;
-const saved=new Set(JSON.parse(localStorage.getItem('atlas-favorites')||'[]'));
+const saved=new Set();
 const text=(q,s)=>$(q).textContent=s,hide=(q,b)=>$(q).hidden=b;
 const title=i=>cams[i].cctv_name.replace(/^CCTV\s+/i,'').toLowerCase().replace(/\b\w/g,x=>x.toUpperCase());
 const streetName=i=>roadLinks[i]?.name?.replace(/^Jalan\s+/i,'Jl. ')||title(i);
@@ -28,7 +28,7 @@ $('#closePanel').onclick=()=>{
 };
 function overview(){
  hide('#overview',false);hide('#cameraDetail',true);backTo=null;
- setPanel(true);View.present('overview');text('#sheetTitle',$('#scope').textContent);View.link();
+ setPanel(true);View.present('overview');Insights.refresh();View.link();
 }
 $('#backToReadings').onclick=overview;
 $('#openPanel').onclick=overview;
@@ -224,7 +224,7 @@ document.querySelectorAll('[data-directory]').forEach(b=>b.onclick=()=>{
  if(mobile())window.scrollTo(0,0);
  tab.focus({preventScroll:true})
 });
-$('#save').onclick=()=>{if(saved.has(id))saved.delete(id);else saved.add(id);localStorage.setItem('atlas-favorites',JSON.stringify([...saved]));render()};
+$('#save').onclick=Insights.toggleFavorite;
 
 // `from` is the landmark whose list the camera was picked from, so the camera can lead back to it.
 function choose(i,from){
@@ -279,7 +279,7 @@ function render(){
  text('#coverage',tr('coverage',{n:shown.filter(i=>trafficAt(i).usable).length}));
  text('#samplePeriod',tr('period'));
  showRoads();refreshSite();View.nearby();
- if(document.body.dataset.panel==='overview')text('#sheetTitle',$('#scope').textContent);
+ Insights.refresh();
  hide('#backToLandmark',!backTo);if(backTo)text('#backToLandmark','‹ '+backTo.name);
 }
 async function call(path){
@@ -325,6 +325,7 @@ async function start(){
   const text=normalizeStreet([c.cctv_name,c.dinas,c.region,roadLinks[i]?.name].join(' '));
   return {text,words:text.split(' ')};
  });
+ Insights.init();
  View.start();
  initMap().catch(()=>{hide('#notice',false);text('#notice',tr('load.err'))});
  refreshStatus();

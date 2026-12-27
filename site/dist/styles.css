@@ -302,3 +302,60 @@ body.siteOpen :is(#network,#overview,#cameraDetail){display:none}
  #picture{max-height:55dvh}
 }
 @media(prefers-reduced-motion:reduce){aside{transition:none}}
+
+/* V1.3 · commuter shortcuts and camera history */
+.version{font-size:.69rem;font-weight:750;letter-spacing:.015em;color:var(--y);background:#ffea3810;border:1px solid #ffea3838;border-radius:6px;padding:2px 5px}
+body.siteOpen :is(#shortcuts,#quickPanel){display:none}
+#shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:2px 0 14px}
+#shortcuts button{display:flex;justify-content:center;align-items:center;gap:5px;font-size:.78rem;padding:8px 2px;background:#ffffff05;border:1px solid var(--border);min-height:42px;color:#e4e6e9}
+#shortcuts button:is(:hover,[aria-pressed=true]){background:#ffea3812;border-color:#ffea3866;color:var(--y)}
+#shortcuts svg{width:15px;height:15px;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;fill:none;flex:none}
+#favCount{color:var(--y);font-size:.7rem}
+#shortcuts button:has(#favCount:not(:empty)) svg{display:none}
+#favCount:empty{display:none}
+#quickClose,#retryLocation,#retryHistory{font-size:.8rem;color:var(--y);padding:8px 0;white-space:normal}
+#quickNote,#insights p,#historyNote,#patternReadout,#trendDirection{font-size:.8rem;line-height:1.55;color:var(--m);margin:6px 0}
+#quickList button{display:flex;align-items:center;justify-content:space-between;text-align:left;border-top:1px solid var(--border);border-radius:0;width:100%;padding:13px 2px;gap:12px;white-space:normal}
+#quickList small{display:block;font-weight:450;color:var(--m);margin-top:3px;font-size:.78rem}
+#quickList small:empty{display:none}
+#quickList b{color:var(--tone);font-size:.83rem;flex:none;max-width:39%;text-align:right}
+#insights{border:1px solid var(--border);background:#ffffff03;border-radius:11px;margin:10px 0}
+#insights summary{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px;cursor:pointer;list-style:none;font-weight:720;font-size:.88rem}
+#insights summary::-webkit-details-marker{display:none}
+#insights summary:after{content:'';width:7px;height:7px;border:solid var(--y);border-width:0 2px 2px 0;transform:rotate(45deg);margin-right:4px}
+#insights[open] summary:after{transform:rotate(225deg)}
+#insights[open] summary{border-bottom:1px solid var(--border)}
+.insightBody{padding:12px;font-size:.86rem}
+#trendDirection,#patternReadout{color:#e1e5ea}
+#trendEnd{color:var(--m)}
+#trendBars,#patternGrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin-top:10px}
+#trendBars button,#patternGrid button{min-width:0;display:grid;place-items:center;gap:4px;padding:4px 0;font-size:.74rem;border:1px solid transparent}
+#trendBars span{display:flex;align-items:flex-end;justify-content:center;width:70%;height:58px;border-bottom:3px solid var(--tone);background:#ffffff07;border-radius:5px 5px 0 0;overflow:hidden}
+#trendBars i{background:var(--tone);width:100%;height:var(--height);border-radius:4px 4px 0 0}
+#trendBars small{font-size:.68rem;color:var(--m)}
+#insights #trendNote{padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--border)}
+#patternDay{font:inherit;font-size:.82rem;padding:7px 5px;max-width:52%;background:#222629;color:white;border:1px solid var(--border);border-radius:7px}
+#patternGrid button{min-height:36px;color:#fff;background:color-mix(in srgb,var(--tone) 25%,#151719);border-bottom:3px solid var(--tone)}
+#patternGrid button:disabled{background:#ffffff05;color:#868b93;border-bottom-color:transparent;cursor:default}
+:is(#trendBars,#patternGrid) button[aria-pressed=true]{outline:1px solid #fff;outline-offset:-1px}
+@media(min-width:761px) and (max-width:1090px){
+ #shortcuts button{font-size:.74rem;gap:3px}
+ #shortcuts svg{display:none}
+}
+@media(max-width:1030px){header time{display:none}}
+@media(max-width:760px){
+ #shortcuts{margin:0 0 10px}
+ #patternGrid button{min-height:40px}
+ body[data-panel=overview][data-sheet=summary]:not(.panelClosed){--dock:min(236px,36dvh)}
+}
+@media(max-width:390px){
+ .brand svg{display:none}
+ #shortcuts button{font-size:.74rem;gap:3px}
+ #shortcuts svg{height:13px;width:13px}
+}
+@media(max-width:360px){
+ .brand{flex-direction:column;align-items:flex-start;gap:0;line-height:1.15}
+ .version{background:transparent;padding:0;border:none}
+ #shortcuts svg{display:none}
+ #trendBars small{font-size:.62rem}
+}

@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 import mimetypes
-import playback, rotation_model
+import playback, rotation_model, insights
 import riders, regional, calibrate, twowheel, congestion, live, daily
 import cv2
 import numpy as np
@@ -71,6 +71,7 @@ def init():
         # One congestion estimate per analysed segment, for the daily road ranking.
         con.execute('CREATE TABLE IF NOT EXISTS roads (processed_wib TEXT, camera INTEGER, level TEXT, seconds REAL, stopped INT, queued INT)')
         daily.init(con)
+        insights.init(con)
         saved={key:json.loads(v) for key,v in con.execute('SELECT * FROM learned')}
         for i,c in enumerate(CAM):
             if c['id'] in saved and i!=68:
@@ -729,7 +730,7 @@ def segments(i,mode,model,external=None,sink=None):
 # The viewer can read current measurements but cannot alter the scheduler.
 relay=playback.Relay(CAM,fetch)
 PUBLIC_FILES=frozenset("""
-    atlas.html styles.css i18n.js app.js atlas.js view.js labels.js landmarks.js daily.js vehicles.js player.js
+    atlas.html styles.css i18n.js app.js atlas.js view.js insights.js labels.js landmarks.js daily.js vehicles.js player.js
     cameras.json road-links.json places.json manrope.woff2 manrope-license.txt
     maplibre-gl.css maplibre-gl.js maplibre-license.txt leaflet.css leaflet.js
     leaflet-license.txt leaflet.markercluster.js MarkerCluster.css cluster-license.txt
@@ -820,6 +821,18 @@ class Handler(BaseHTTPRequestHandler):
                 now=time.time()
                 rows=live.clean(state,now)
             return self.send(public_status(rows,now,rotation=rotating and active()))
+        if path=='/insights':
+            query=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
+            cameras=query.get('camera',[])
+            if len(cameras)!=1 or not re.fullmatch(r'[0-9]{1,5}',cameras[0]):
+                return self.send(code=400)
+            camera=int(cameras[0])
+            if camera not in direct_ids:return self.send(code=404)
+            try:
+                data=insights.summary(history,camera)
+            except sqlite3.OperationalError:
+                return self.send(code=503,extra=[('Retry-After','5')])
+            return self.send(data)
         if path=='/daily':
             query=parse_qs(urlsplit(self.path).query)
             day=query.get('day',[None])[0]
