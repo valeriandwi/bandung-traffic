@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 import mimetypes
 import playback, rotation_model, insights
-from quality import FrameQuality
+from quality import FrameQuality, NightZero
 from status_feed import StatusFeed
 import riders, regional, calibrate, twowheel, congestion, live, daily
 import cv2
@@ -229,7 +229,7 @@ def letterbox(image,buffer,blob,dw,dh,lift=False):
     cv2.resize(image,(dw,dh),dst=buffer[:dh,:dw])
     if lift:
         view=buffer[:dh,:dw]
-        cv2.LUT(view,SHADOW_LUT,dst=view)
+        cv2.LUT(view,NIGHT_LUTS[lift],dst=view)
     np.multiply(buffer[:,:,::-1].transpose(2,0,1),np.float32(1/255.),out=blob[0])
 
 # Concave shadow lift with a taper at the highlights. Black and white stay fixed.
@@ -238,16 +238,35 @@ def shadow_curve():
     return np.round(255*(x+.55*x*(1-x)**2)).astype(np.uint8)
 
 SHADOW_LUT=shadow_curve()
+# Compress the bright end and lift the road in the same 8-bit lookup.
+# Only the resized detector input is changed, never the video or quality probe.
+def night_curve():
+    x=np.arange(256)/255.
+    return np.round(255*(x+.67*x*(1-x)**2-.127*x**3)).astype(np.uint8)
+
+LIFT,GLARE,DARK=1,2,3
+DARK_LUT=night_curve()
+# Well-lit streets keep their existing midtones. Roll off only intense lights.
+GLARE_LUT=np.minimum(SHADOW_LUT, np.round(196+.65*(np.arange(256)-196)).astype(np.uint8))
+
+NIGHT_LUTS={LIFT:SHADOW_LUT, GLARE:GLARE_LUT, DARK:DARK_LUT}
+
+def night_hours(source_time):
+    return not 6<=dt.datetime.fromtimestamp(source_time,WIB).hour<18
 
 def night_settings(frame,source_time):
     """Probe once per segment, before letterboxing. Use Bandung time on any host."""
-    hour=dt.datetime.fromtimestamp(source_time,WIB).hour
-    if 6<=hour<18:return False,False
+    if not night_hours(source_time):return False,False
     gray=cv2.cvtColor(cv2.resize(frame,(96,64)),cv2.COLOR_BGR2GRAY)
     median=np.median(gray)
     # A well-lit view needs no correction. Do not amplify a blank feed.
     if median>96 or gray.std()<6:return False,False
-    return True,median<80
+    if median>=80:return True,False
+    shadows=cv2.countNonZero(cv2.inRange(gray,0,35))/gray.size
+    if median<48 or shadows>.30:return True,DARK
+    # Leave low-contrast street lighting alone unless the view also has bright lamps.
+    glare=shadows>=.05 and cv2.countNonZero(cv2.inRange(gray,225,255))>=.01*gray.size
+    return True,GLARE if glare else LIFT
 
 class Detector:
     def __init__(self,shared=None,provider='CPUExecutionProvider',threads=3,profile='original'):
@@ -304,7 +323,7 @@ class Detector:
         if rotation is not None:rotation.refine(frame,hits)
         return hits
     def near_line(self,frame,center,followed,rotation=None,*,lift=False):
-        """Detect again only around the counting line, at the same scale as the whole picture.
+        """Detect again only around the counting line using the existing crop model.
 
         Costs about a quarter of a full detection. Boxes elsewhere keep their followed positions.
         """
@@ -312,6 +331,10 @@ class Detector:
         width,height=LINE_MODEL[1:]
         H,W=frame.shape[:2]
         factor=min(self.width/W,self.height/H)
+        # Spend the same 256px input on a closer look at small, poorly lit riders.
+        # Do not zoom low-resolution sources beyond their native resolution.
+        if lift==DARK and rotation is not None and factor<1:
+            factor=min(1.,factor*1.25)
         w,h=min(W,int(width/factor)),min(H,int(height/factor))
         left=int(min(max(0,center[0]*W-w/2),W-w))
         top=int(min(max(0,center[1]*H-h/2),H-h))
@@ -411,12 +434,24 @@ class Counter:
         return False
 
     def step(self,now,hits):
-        tracks=self.tracks=[a for a in self.tracks if now-a['time']<.7]
+        # At 5 fps a single missed detector pass can leave a 0.8 s gap.
+        # Hold only confirmed motorcycles moving towards the line for that gap.
+        tracks=self.tracks=[a for a in self.tracks if now-a['time']<.7 or (
+            self.night and self.rotation is not None and now-a['time']<=.85
+            and not a['done'] and a['k']==0 and a['bike'] and a['support'][0]>=2
+            and not sum(a['support'][1:]) and a['side']*(a['v']@self.normal)<0
+            and self.near_gate((*a['p'],a['w'],a['h'])))]
         score=np.zeros((len(tracks),len(hits)))
         for i,a in enumerate(tracks):
             delta=now-a['time']
             px,py=a['p']+delta*a['v']
             for j,(x,y,w,h,k,p) in enumerate(hits):
+                # Never bridge glare to a different lane, a person-only fragment or a car.
+                if delta>=.7 and (k!=0 or not isinstance(hits,Detections) or j not in hits.bikes
+                        or math.hypot(px-x,py-y)>min(.055,.65*a['h'])
+                        or not .6<h/a['h']<1.7):
+                    score[i,j]=2
+                    continue
                 size=abs(math.log(w/a['w']))+abs(math.log(h/a['h']))
                 score[i,j]=math.hypot(px-x,py-y)/(.024+delta*.21+.12*w)+size*.26+.42*((k==0)!=(a['k']==0))
         matched={j:tracks[i] for i,j in zip(*linear_sum_assignment(np.minimum(score,1.32))) if score[i,j]<1.32}
@@ -629,6 +664,7 @@ def segments(i,mode,model,external=None,sink=None):
         before=tracker.counts.copy()
         prev=elapsed
         measured=None
+        guard=None
         with tempfile.NamedTemporaryFile(suffix='.ts') as f:
             source_clock.end=time.time()
             payload=fetch(url,32*1024*1024)
@@ -650,6 +686,7 @@ def segments(i,mode,model,external=None,sink=None):
             night=lift=False
             fast_mode=mode=='parallel' and rotating
             fast=live.Interframe(rotation=rotation) if not calibrated and fast_mode else None
+            line_center=tracker.start+tracker.axis/2 if fast and rotation is not None else None
             started=time.monotonic()
             try:
                 while wanted() and cap.grab():
@@ -668,18 +705,19 @@ def segments(i,mode,model,external=None,sink=None):
                         if calibrated or learning:lift=False
                         motion.night=night
                         if not calibrated:tracker.night=night
-                    quality=camera_quality.sample(frame,elapsed) if camera_quality else None
+                        if camera_quality and not learning and night_hours(source_time):
+                            guard=NightZero(gate or DEFAULT)
+                    quality=camera_quality.sample(frame,elapsed,guard) if camera_quality else None
                     if quality and quality['reason']=='frozen':
                         # Discard this segment before inserting its counts or level.
                         raise ValueError('Frozen video')
                     decoded+=1
                     if fast:
                         hits=fast.step(model,check_bikes,frame,rate,False,None if learning else tracker.near_gate,
-                                       night=night and not learning,lift=lift,
-                                       line=tracker.start+tracker.axis/2 if rotation is not None else None)
+                                       night=night and not learning,lift=lift,line=line_center)
                     else:
                         options={'rotation':rotation} if rotation is not None else {}
-                        if lift:options['lift']=True
+                        if lift:options['lift']=lift
                         hits=model(frame,**options)
                     if collector and rotation is not None and type(hits) is Detections:
                         collector.offer(CAM[i]['id'],night,frame,model.raw)
@@ -705,6 +743,9 @@ def segments(i,mode,model,external=None,sink=None):
                     with LOCK:
                         state[i]=dict(detectorStride=fast.stride if fast else 1,windowSeconds=window_seconds,windowCounts=None if learning else window_counts,road=road,sourceTime=round(source_time,2),status='tracking' if mode=='server' else 'sampling',stamp=stamp(),seconds=round(elapsed,1),counts=None if learning else tracker.counts.copy(),mode=mode,gate=gate,profile=profile,tracks=len(tracker.evidence) if learning else 0)
                         if quality:state[i]['quality']=quality
+                        if guard and tracker.counts==before:
+                            # No provisional zero in the API, last readings or offline favorites.
+                            state[i].update(windowCounts=None,zeroReason='checking')
             finally:
                 cap.release()
                 if decoded:del frame
@@ -725,15 +766,27 @@ def segments(i,mode,model,external=None,sink=None):
             if mode=='rotation':break
             if mode=='parallel':yield .2
             continue
+        rejected=None
+        if guard and decoded and tracker.counts==before:
+            rejected=guard.reason()
+            with LOCK:
+                if rejected:
+                    state[i]['zeroReason']=rejected
+                    # Do not dilute a later rate with rejected seconds.
+                    window=live.Window(tracker.counts)
+                else:
+                    state[i].pop('zeroReason',None)
+                    state[i]['windowCounts']=window_counts
         if sink:
             if elapsed>prev and wanted():
                 actual=[[x/640,y/480,u/640,v/480] for x,y,u,v in riders.LINES] if calibrated else gate
                 sink.commit(i,actual,round(elapsed-prev,3),[v-u for v,u in zip(tracker.counts,before)],gap,decoded)
             continue
-        if elapsed>prev:
+        if elapsed>prev and (not rejected or measured):
             with db() as con:
-                con.execute('INSERT INTO counts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                    (stamp(),i,mode,round(elapsed-prev,3),json.dumps([[x/640,y/480,u/640,v/480] for x,y,u,v in riders.LINES] if calibrated else gate),*[v-u for v,u in zip(tracker.counts,before)]))
+                if not rejected:
+                    con.execute('INSERT INTO counts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                        (stamp(),i,mode,round(elapsed-prev,3),json.dumps([[x/640,y/480,u/640,v/480] for x,y,u,v in riders.LINES] if calibrated else gate),*[v-u for v,u in zip(tracker.counts,before)]))
                 if measured and not extra_visit(i,mode):
                     con.execute('INSERT INTO roads VALUES (?,?,?,?,?,?)',(stamp(),i,measured['level'],measured['seconds'],measured['stopped'],measured['queued']))
         if mode=='rotation':break
@@ -760,7 +813,7 @@ PAGES={'/':'atlas.html','/atlas':'atlas.html'}
 
 
 def public_status(rows, now, *, rotation=False):
-    fields=('status','counts','seconds','road','stamp','sourceTime','age','quality')
+    fields=('status','counts','seconds','road','stamp','sourceTime','age','quality','zeroReason')
     # Measured cameras can also be waiting for their next scheduled turn.
     queued=[i for i in direct_ids if rows.get(i,{}).get('status') in
             (None,'queued','held','recent','sampled')] if rotation else []

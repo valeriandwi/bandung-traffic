@@ -40,6 +40,10 @@ During rotation, the general tracker uses optical flow between neural network de
 
 Between 18:00 and 06:00 WIB the service checks a small grayscale sample at the beginning of each segment. Flat frames and bright scenes keep the daytime settings. Dim scenes with median brightness below 80 on a 0–255 scale get a shadow lift on the resized detector image. The line fitter and the dedicated dual-line model retain their original input. Viewer video is unchanged.
 
+As of v1.6 the same lookup table pass also compresses intense highlights on high-contrast streets. In deep shadow the existing line model can zoom up to 1.25×, capped at native resolution. Only motorcycle tracks with multiple observations, actual bike evidence and a tight predicted position can reconnect across a gap of 0.7–0.85 seconds. No extra inference or retry is scheduled.
+
+During automatic nighttime rotation a zero is provisional until the segment finishes. A low quality score, persistent glare near the line or repeated movement near it can make that zero uncertain. The dashboard shows an explanation and omits the new volume. An older valid reading can still appear with its age. Uncertain zeros contribute neither counts nor observation time to daily totals. Independent movement estimates can still appear. The camera keeps its usual rotation budget.
+
 For active dark scenes at 5 fps, detection can run every two sampled frames instead of three. A slower CPU increases the interval and idle feeds retain the empty-scene shortcut. This can increase inference work by up to about half at the nominal cadence. The worker count stays the same.
 
 Night movement estimates smooth bounding-box jitter. Weak motion requires repeated detections. A person without a detected bike cannot supply evidence of a stopped vehicle. Volume remains the fallback after a sufficient counting window. Results depend on visibility and camera placement.

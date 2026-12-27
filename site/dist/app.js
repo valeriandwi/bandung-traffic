@@ -51,6 +51,7 @@ const ago=s=>s<90?tr('ago.s',{n:Math.max(0,Math.round(s))}):s<5400?tr('ago.m',{n
 // Keep the last usable sample across polling gaps and the start of the next turn.
 // Only video timestamps determine expiry. Receiving the same row never extends it.
 const lastReadings=new Map();
+const zeroMessages={checking:tr('zero.checking'),quality:tr('zero.quality'),motion:tr('zero.motion')};
 function rememberReadings(){
  const now=currentTime();
  for(const [i,r] of lastReadings)if(now-r.sourceTime>HISTORY_LIMIT)lastReadings.delete(i);
@@ -68,6 +69,7 @@ function reading(i){
  if(offline(i))return {};
  const r=states[i]||{},last=lastReadings.get(i),now=currentTime();
  const age=now-r.sourceTime;
+ if(r.zeroReason&&age>=-10&&age<=MAP_LIMIT&&(!last||r.road?.observed>last.sourceTime))return r;
  if(connected&&age>=-10&&age<=FRESH){
   if(!last||last===r||now-last.sourceTime>MAP_LIMIT)return r;
   // A partial sample with no new estimate shouldn't erase the last useful result.
@@ -112,7 +114,7 @@ function updateRegionCount(){
 
 const activity={
  measured:i=>trafficAt(i).rate!==null||!!condition(i),
- counting:i=>!offline(i)&&['sampling','tracking'].includes(states[i]?.status)&&!!states[i].counts,
+ counting:i=>!offline(i)&&['sampling','tracking'].includes(states[i]?.status)&&(!!states[i].counts||states[i].zeroReason==='checking'),
  queued:i=>queued.has(i)&&!offline(i),
  failed:offline
 };
@@ -138,7 +140,7 @@ function dashboard(){
  text('#capacity',!total?tr('capacity.video'):connected?
   tr('capacity',{off:eligible.filter(offline).length,missing:total-measured.length}):tr('status.wait'));
  const box=$('#readings');
- const ids=measured.map(i=>({i,time:(roadMode&&condition(i)?.observed)||reading(i).sourceTime})).sort((a,b)=>b.time-a.time).slice(0,6).map(item=>item.i);
+ const ids=measured.filter(i=>roadMode||trafficAt(i).usable).map(i=>({i,time:(roadMode&&condition(i)?.observed)||reading(i).sourceTime})).sort((a,b)=>b.time-a.time).slice(0,6).map(item=>item.i);
  const buttons=new Map(Array.from(box.children,b=>[Number(b.dataset.i),b]));
  for(const [pos,i] of ids.entries()){
   let b=buttons.get(i);
@@ -259,7 +261,9 @@ function render(){
  const expected=(lastReadings.get(id)?.sourceTime||0)+passSeconds-currentTime();
  const next=expected>0&&expected<=passSeconds?tr('sample.next',{n:Math.ceil(expected/60)}):
   tr('sample.pass',{n:Math.round(passSeconds/60)});
- badge.textContent=status+(pass?' · '+next:'');
+ const zero=states[id]?.zeroReason;
+ const warning=connected&&!offline(id)&&zero&&currentTime()-states[id].sourceTime<=MAP_LIMIT?zeroMessages[zero]:'';
+ badge.textContent=warning?(previous?status+' · ':'')+warning:status+(pass?' · '+next:'');
  hide('#volumeCard',!counts);
  if(counts){
   text('#rate',volume.rate===null?'—':volume.rate);

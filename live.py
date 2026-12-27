@@ -67,7 +67,9 @@ def holdable(row,now):
     """A finished turn's reading that can stand in for the feed until its next turn."""
     ts=row.get('sourceTime')
     if ts is None or row.get('status') not in ('recent','sampling','held'):return False
-    if row.get('windowCounts',row.get('counts')) is None:return False
+    if row.get('windowCounts',row.get('counts')) is None:
+        # Keep the reason for one map interval, without making this a measured volume.
+        return row.get('zeroReason') in ('quality','motion') and -10<=now-ts<=900
     return -10<=now-ts<=HOLD
 
 def jam(row,now):
@@ -418,7 +420,9 @@ class CameraPool:
                     delay,ctx=await loop.run_in_executor(self.workers,self.step,i,ctx)
                     ok=True
                     if ctx is None or self.stop.is_set() or not self.enabled(i):break
-                    analyzed=self.env['state'].get(i,{}).get('windowSeconds') or 0
+                    row=self.env['state'].get(i,{})
+                    # Rejected samples still consume their share of a turn.
+                    analyzed=row.get('seconds') or row.get('windowSeconds') or 0
                     if analyzed>=self.turn_seconds or time.monotonic()-begun>=TURN_LIMIT:break
                     await asyncio.sleep(max(.01,delay))
                 if ctx is not None:self.contexts[i]=ctx
@@ -536,7 +540,7 @@ class Interframe:
         if self.remaining<=0:
             start=time.monotonic()
             options={'rotation':self.rotation} if self.rotation is not None else {}
-            if lift:options['lift']=True
+            if lift:options['lift']=lift
             self.hits=model(frame,**options)
             if verifier is not None:verifier.add(frame,model.raw,self.hits)
             self.empty_reference=None if self.hits or focused else small
@@ -563,7 +567,7 @@ class Interframe:
                 self.recheck_wait=3*rate
             # Look again around the counting line, unless this computer is already falling behind.
             if line is not None and self.empty_reference is None and self.stride<=BACKGROUND_STRIDE:
-                options={'lift':True} if lift else {}
+                options={'lift':lift} if lift else {}
                 self.hits=model.near_line(frame,line,self.hits,self.rotation,**options)
         self.last=small
         return self.hits

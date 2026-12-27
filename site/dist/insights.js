@@ -51,7 +51,7 @@ const Insights=(()=>{
  function signal(){
   const row=reading(id),c=condition(id);
   const frozen=states[id]?.quality?.reason==='frozen';
-  const q=frozen?states[id].quality:row.quality;
+  const q=frozen||states[id]?.zeroReason?states[id].quality:row.quality;
   const panel=$('#signalCard');
   panel.hidden=!!cams[id].external||(!q&&!c);
   if(panel.hidden)return;

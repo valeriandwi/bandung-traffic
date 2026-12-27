@@ -68,7 +68,7 @@ async function check(lang,route,width=390){
  assert(U.getMap(),'missing map '+txt('#notice'))
  assert.deepEqual(loaded,route.includes('lite=1')?[]:['maplibre-gl.js','landmark3d.js','vehicles.js'])
  assert.equal($('#notice').hidden,route.includes('lite=1'))
- assert.equal(txt('.version'),'v1.5')
+ assert.equal(txt('.version'),'v1.6')
  const checkLayer=layer=>{
   assert.equal($('[data-layer].on')?.dataset.layer,layer)
   assert.equal($('[data-layer][aria-pressed=true]')?.dataset.layer,layer)
@@ -145,6 +145,26 @@ async function check(lang,route,width=390){
   await tick(20)
   assert.equal(polls.at(-1),'/status?since=first')
   assert(!U.states()[49]);assert(U.states()[48])
+  const uncertain={status:'recent',sourceTime:now,seconds:13,counts:null,zeroReason:'motion',quality:{score:35,reason:'dark'}}
+  U.states()[46]=uncertain
+  U.select(46)
+  assert($('#volumeCard').hidden&&$('#stats').hidden)
+  assert(txt('#readingState').includes(lang==='id'?'ada gerakan':'movement near'))
+  assert.equal(txt('#qualityValue'),'35 / 100')
+  // An independent traffic estimate can survive a rejected volume.
+  U.states()[46]={...uncertain,road:row(1).road}
+  $('[data-layer=volume]').click()
+  U.render()
+  assert($('#volumeCard').hidden)
+  assert(!txt('#readings').includes('NaN'))
+  $('[data-layer=roads]').click()
+  U.states()[46]={...uncertain,zeroReason:'quality'}
+  U.render()
+  assert(txt('#readingState').includes(lang==='id'?'kurang jelas':'limited visibility'))
+  U.states()[46]={...row(1),counts:Array(8).fill(0),road:null}
+  U.render()
+  assert(!$('#volumeCard').hidden);assert.equal(txt('#rate'),'0')
+  U.select(47)
   assert.equal(txt('#qualityValue'),'40 / 100')
   assert.equal($('#confidenceValue').dataset.tone,'none')
   assert($('#unusual').hidden)

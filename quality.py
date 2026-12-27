@@ -12,7 +12,7 @@ class FrameQuality:
         self.value = None
         self.result = None
 
-    def sample(self, frame, seconds):
+    def sample(self, frame, seconds, guard=None):
         if seconds - self.last < .99:
             return self.result
         self.last = seconds
@@ -45,4 +45,35 @@ class FrameQuality:
         self.value = score if self.value is None else .6*self.value + .4*score
         issue = max(penalties, key=penalties.get)
         self.result = dict(score=round(self.value), reason=issue if penalties[issue] >= 12 else 'clear')
+        if guard is not None:
+            guard.observe(gray, self.result['score'])
         return self.result
+
+
+class NightZero:
+    """Validate a zero using the existing one-Hz thumbnails, never count light blobs."""
+    def __init__(self, gate):
+        x1, y1, x2, y2 = gate
+        self.roi = (slice(max(8, int(min(y1, y2)*90)-4), min(84, int(max(y1, y2)*90)+5)),
+                    slice(max(4, int(min(x1, x2)*160)-6), min(156, int(max(x1, x2)*160)+7)))
+        self.previous = None
+        self.samples = self.poor = self.moving = 0
+
+    def observe(self, gray, score):
+        area = gray[self.roi]
+        if not area.size:
+            return
+        self.samples += 1
+        # A small patch of clipped headlights can be missed by a whole-frame score.
+        self.poor += score < 45 or cv2.countNonZero(cv2.inRange(area, 235, 255)) > area.size*.12
+        if self.previous is not None:
+            diff = cv2.absdiff(area, self.previous)
+            self.moving += cv2.countNonZero(cv2.inRange(diff, 26, 255)) >= max(12, area.size*.04)
+        self.previous = area.copy()
+
+    def reason(self):
+        if not self.samples or self.poor*2 >= self.samples:
+            return 'quality'
+        if self.moving >= 2:
+            return 'motion'
+        return None
