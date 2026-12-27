@@ -73,24 +73,50 @@ function points(){
 function center(i=id){
  if(!mapped(i))return;
  if(flat)flat.setView(at(i).reverse(),16);
- else map.flyTo({center:at(i),zoom:15.4,pitch:view3?57:0,bearing:view3?-27:0,offset:pad(),duration:1100});
+ else if(map)map.flyTo({center:at(i),zoom:15.4,pitch:view3?57:0,bearing:view3?-27:0,offset:pad(),duration:1100});
 }
+// Reuse Leaflet objects across status polls. Build only new or changed
+// markers and keep inactive feeds out of the clustering work.
+const flatPins=new Map(),flatLines=new Map(),flatHits=new Map();
 function refreshMap(){
- updateRoads();Vehicles.refresh();scheduleTags();
- if(flat){markers.clearLayers();cams.forEach((c,i)=>{
-  if(!mapped(i)||!onMap(i))return;
-  const icon=offline(i)?L.divIcon({className:'',html:'<img class="pin offlinePin '+(id===i?'chosen':'')+'" src="'+OFFLINE_ICON+'" width="20" height="20" alt="">',iconSize:[20,20]})
-   :L.divIcon({className:'',html:'<div class="pin '+(id===i?'chosen':'')+'" style="width:16px;height:16px;background:'+color(i)+(faded(i)?';opacity:.5;filter:blur(1px)':'')+'"></div>',iconSize:[16,16]});
-  markers.addLayer(L.marker(at(i).reverse(),{icon,title:c.cctv_name+' · '+(hoverText(i)||trafficAt(i).note)}).on('click',()=>choose(i)).on('mouseover',()=>setHover(i)).on('mouseout',()=>setHover(null)))
- });
- // A replaced marker gets no mouseout.
- if(!hoverFrom)hovered=null;
- return}
+ updateRoads();if(!flat&&typeof Vehicles!=="undefined")Vehicles.refresh();scheduleTags();
+ if(flat){
+  const add=[],remove=[];
+  cams.forEach((c,i)=>{
+   const old=flatPins.get(i);
+   if(!mapped(i)||!onMap(i)){
+    if(old){remove.push(old.marker);flatPins.delete(i)}
+    return
+   }
+   const off=offline(i),tone=color(i),held=faded(i),selected=i===id;
+   const key=[off,tone,held,selected].join('/');
+   const title=c.cctv_name+' · '+(hoverText(i)||trafficAt(i).note);
+   if(old){
+    old.marker.options.title=title;
+    const el=old.marker.getElement();
+    if(el)el.title=title;
+    if(old.key===key)return
+   }
+   const chosen=selected?' chosen':'';
+   const html=off?'<img class="pin offlinePin'+chosen+'" src="'+OFFLINE_ICON+'" width="20" height="20" alt="">'
+    :'<div class="pin'+chosen+'" style="width:16px;height:16px;background:'+tone+(held?';opacity:.5;filter:blur(1px)':'')+'"></div>';
+   const icon=L.divIcon({className:'',html,iconSize:off?[20,20]:[16,16]});
+   if(old){old.key=key;old.marker.setIcon(icon);return}
+   const marker=L.marker(at(i).reverse(),{icon,title}).on('click',()=>choose(i))
+    .on('mouseover',()=>setHover(i)).on('mouseout',()=>setHover(null));
+   flatPins.set(i,{marker,key});add.push(marker)
+  });
+  if(remove.length)markers.removeLayers(remove);
+  if(add.length)markers.addLayers(add);
+  return
+ }
  if(!ready)return;
  map.getSource('cams').setData(points());
  for(const l of ['selection','focus-ring','focus'])map.setFilter(l,['==','i',id]);
 }
 function city(){
+ if(!map&&!flat)return;
+ closeSite();View.minimize();
  const coords=cams.flatMap((c,i)=>mapped(i)&&inRegion(i)?[at(i)]:[]);
  if(!coords.length)return;
  if(flat)flat.fitBounds(coords.map(x=>x.reverse()),{padding:[25,25],maxZoom:16});
@@ -99,25 +125,29 @@ function city(){
  view3=false;$('#tilt').classList.remove('on');closeSite();
  map.fitBounds(b,{maxZoom:16,padding:{top:mobile()?195:115,bottom:mobile()?118:88,left:40,right:mobile()||!panelOpen()?35:425},duration:950,bearing:0,pitch:0});
  }}
-function fallback(){
+function fallback(requested=false){
  if(flat)return;
  ready=false;closeSite();
- if(map)map.remove();
+ if(map){map.remove();map=null}
  $('#map').innerHTML='';
  $('#map').classList.toggle('neutralBase',roadMode);
- flat=L.map('map',{zoomControl:false,preferCanvas:true}).setView(at(mapped(id)?id:0).reverse(),16);
+ flat=L.map('map',{zoomControl:false,preferCanvas:true,zoomAnimation:false,fadeAnimation:false}).setView(at(mapped(id)?id:0).reverse(),16);
  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{className:'fallback',maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(flat);
  $('#landmarkOpen').disabled=false;
  flat.on('move zoom resize',scheduleTags);
  markers=L.markerClusterGroup({maxClusterRadius:30,iconCreateFunction:c=>L.divIcon({className:'cluster',html:'<span role="img" aria-label="'+tr(c.getChildCount()===1?'found.1':'found.n',{n:c.getChildCount()})+'">'+c.getChildCount()+'</span>',iconSize:[34,34]})}).addTo(flat);
- $('#tilt').hidden=true;$('#notice').hidden=false;$('#notice').textContent=tr('map2d');refreshMap()
+ $('#tilt').hidden=$('#vehicleToggle').hidden=$('#vehicleCount').hidden=true;
+ $('#notice').hidden=requested;$('#notice').textContent=requested?'':tr('map2d');
+ refreshMap();View.mapReady()
 }
-function initMap(){
+async function initMap(){
  $('#offlineGlyph').src=OFFLINE_ICON;
- $('#city').onclick=city;$('#locate').onclick=$('#center').onclick=()=>center();
- $('#plus').onclick=()=> (flat||map).zoomIn();$('#minus').onclick=()=> (flat||map).zoomOut();
- $('#tilt').onclick=()=>{view3=!view3;if(!view3)closeSite();$('#tilt').classList.toggle('on',view3);map.easeTo({pitch:view3?57:0,bearing:view3?-27:0})};
+ $('#city').onclick=city;$('#locate').onclick=$('#center').onclick=()=>{closeSite();View.minimize();center()};
+ $('#plus').onclick=()=> (flat||map)?.zoomIn();$('#minus').onclick=()=> (flat||map)?.zoomOut();
+ $('#tilt').onclick=()=>{if(!map)return;view3=!view3;if(!view3)closeSite();$('#tilt').classList.toggle('on',view3);map.easeTo({pitch:view3?57:0,bearing:view3?-27:0})};
+ if(View.lite)return fallback(true);
  try{
+ await View.load3D();
  map=new maplibregl.Map({container:'map',locale:{'Map.Title':tr('map.aria'),'AttributionControl.ToggleAttribution':tr('attr.toggle')},style:mapStyle,center:at(mapped(id)?id:0),zoom:15.4,pitch:57,bearing:-27,maxPitch:72,minZoom:8,maxZoom:19,attributionControl:false});
  map.addControl(new maplibregl.AttributionControl({compact:true}));
  map.easeTo({center:at(mapped(id)?id:0),offset:pad(),duration:0});
@@ -127,6 +157,7 @@ function initMap(){
  clearTimeout(timeout);
  ready=true;$('#notice').hidden=true;map.on('move',scheduleTags);scheduleTags();
  setupRoads();
+ map.setPaintProperty('roads','line-color',roadMode?neutralRoads:yellowRoads);
  // MapLibre drops custom layers on context loss. Restore the original order below street names and markers.
  const custom=[Vehicles.layer,Landmarks.layer(),Landmark3D.layer(sites,()=>view3)];
  for(const layer of custom)map.addLayer(layer);
@@ -178,7 +209,7 @@ function initMap(){
  map.on('mousemove',layer,e=>{map.getCanvas().style.cursor='pointer';let i=e.features[0].properties.i;hoverLayer=layer;if(tagsOn){tip.remove();setHover(i);return}const c=roadMode&&condition(i);tip.setLngLat(at(i)).setText(title(i)+' · '+(hoverText(i)||(c?c.text+' · '+roadWhen(c):trafficAt(i).note))).addTo(map)});
  map.on('mouseleave',layer,()=>{map.getCanvas().style.cursor='';tip.remove();if(hoverLayer===layer)setHover(null)});
  }
- center(id)
+ center(id);View.mapReady()
  });
  }catch(e){console.warn(e);fallback()}
 }
@@ -210,7 +241,7 @@ const sites=Landmarks.places;
 function visitSite(place){
  $('#landmarkMenu').hidePopover?.();
  dropdown(false);$('#query').value='';
- if(flat){flat.setView([...place.at].reverse(),17);return}
+ if(flat){openSite(place);flat.setView([...place.at].reverse(),17);return}
  if(!ready){map?.once('load',()=>visitSite(place));return}
  view3=true;$('#tilt').classList.add('on');
  openSite(place);
@@ -218,11 +249,11 @@ function visitSite(place){
  // Keep the roof below the controls and the name above the attribution.
  const [half,rise,base]=place.frame;
  const width=$('#map').clientWidth+2*pad()[0];
- const room=height-(narrow?311:236);
+ const room=height-(narrow?152:236);
  const scale=Math.min(1,Math.max(.32,room/(rise+base)),width/Math.max(550,half*2.6));
  const zoom=place.zoom+Math.log2(scale);
  const x=pad()[0]+(narrow?0:Math.min(70,width*.08))-(place.key==='merdeka'?80:place.key==='mosque'?45:0)*scale;
- const y=(narrow?68:18)+(rise-base)*scale*.5;
+ const y=(narrow?38:18)+(rise-base)*scale*.5;
  const target={center:place.at,zoom,pitch:55,bearing:place.bearing,offset:[x,y]};
  // flyTo skips the offset when reduced motion turns the flight into a jump.
  if(matchMedia('(prefers-reduced-motion: reduce)').matches)map.easeTo({...target,duration:0});
@@ -246,7 +277,7 @@ function openSite(p){
  setPanel(true,true);refreshSite();
  $('aside').scrollTop=0;
  $('#siteName').focus({preventScroll:true});
- if(mobile())scrollTo(0,0)
+ View.present('site');View.link()
 }
 function refreshSite(){
  if(!site)return;
@@ -259,10 +290,11 @@ function refreshSite(){
   b.dataset.state=state;b.style.setProperty('--tone',live?c.color:'#959da6')
  }
 }
-function closeSite(refocus){
+function closeSite(refocus,navigating=false){
  if(!site)return;
  site=null;
  document.body.classList.remove('siteOpen');
+ if(!navigating){View.present($('#cameraDetail').hidden?'overview':'camera');View.link(true)}
  if(refocus)[opener,$('#landmarkOpen')].find(el=>el?.offsetParent)?.focus()
 }
 addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]'))closeSite(true)});
@@ -316,7 +348,7 @@ function paintTags(){
  const layer=$('#mapTags'),box=$('#map').getBoundingClientRect();
  if(!tagsOn){layer.replaceChildren();return}
  layer.style.width=box.width+'px';layer.style.height=box.height+'px';
- const panels=['header','.nav','#explore','.key','aside','#notice'].map(sel=>$(sel)).filter(el=>el&&!el.hidden).map(el=>{
+ const panels=['header','.nav','#explore','.key','#layersToggle','aside','#notice'].map(sel=>$(sel)).filter(el=>el&&!el.hidden).map(el=>{
   const r=el.getBoundingClientRect();return {l:r.left-box.left,r:r.right-box.left,t:r.top-box.top,b:r.bottom-box.top}
  });
  placeSiteLabels(panels,box);
@@ -490,16 +522,33 @@ function updateRoads(){
  const data=roadFeatures();
  if(flat){
   if(!roadGroup)roadGroup=L.layerGroup().addTo(flat);
-  roadGroup.clearLayers();
   for(const [key,link] of Object.entries(roadLinks)){
-   const i=Number(key);
-   if(onMap(i))L.polyline(link.coords.map(([x,y])=>[y,x]),{opacity:0,weight:12}).on('click',()=>choose(i)).addTo(roadGroup);
+   const i=Number(key),hit=flatHits.get(i);
+   if(!onMap(i)){
+    if(hit){roadGroup.removeLayer(hit);flatHits.delete(i)}
+   }else if(!hit){
+    flatHits.set(i,L.polyline(link.coords.map(([x,y])=>[y,x]),{opacity:0,weight:12})
+     .on('click',()=>choose(i)).addTo(roadGroup))
+   }
   }
-  for(const f of data.features){
-   const p=f.properties,coords=f.geometry.coordinates.map(([x,y])=>[y,x]);
-   const opacity=p.held?.5:1;
-   L.polyline(coords,{color:'#0d1218',weight:10,className:p.held?"historyRoad":"",opacity,interactive:false}).addTo(roadGroup);
-   L.polyline(coords,{color:p.color,weight:7,...(p.volume?{dashArray:'14 7',lineCap:'butt'}:{}),className:p.held?"historyRoad":"",opacity}).on('click',()=>choose(p.i)).addTo(roadGroup)
+  const visible=new Set(data.features.map(f=>f.properties.i));
+  for(const [i,item] of flatLines)if(!visible.has(i)){
+   roadGroup.removeLayer(item.rim);roadGroup.removeLayer(item.line);flatLines.delete(i)
+  }
+  for(const {properties:p,geometry} of data.features){
+   const i=p.i,opacity=p.held?.5:1,key=[p.held,p.volume,p.color].join('/');
+   let item=flatLines.get(i);
+   if(!item){
+    const coords=geometry.coordinates.map(([x,y])=>[y,x]);
+    const rim=L.polyline(coords,{color:'#0d1218',weight:10,interactive:false}).addTo(roadGroup);
+    const line=L.polyline(coords,{weight:7}).on('click',()=>choose(i)).addTo(roadGroup);
+    item={rim,line};flatLines.set(i,item)
+   }
+   if(item.key!==key){
+    item.key=key;item.rim.setStyle({opacity});
+    item.line.setStyle({color:p.color,opacity,dashArray:p.volume?'14 7':null,lineCap:p.volume?'butt':'round'})
+   }
+   if(i===id){item.rim.bringToFront();item.line.bringToFront()}
   }
  }else if(ready)map.getSource('conditions').setData(data);
 }
@@ -519,14 +568,18 @@ function showRoads(){
   text('#roadDetail',r?.volume?tr('road.footage.vol',{s:r.seconds}):r?tr('road.footage',{s:r.seconds,tracks:r.tracks,q:r.queued})+(link?tr('road.approx'):tr('road.nomatch')):tr('road.update'));
  }
 }
-document.querySelectorAll('[data-layer]').forEach(b=>b.onclick=()=>{
- roadMode=b.dataset.layer==='roads';
+function setLayer(next){
+ roadMode=next==='roads';
  for(const btn of document.querySelectorAll('[data-layer]')){
-  btn.classList.toggle('on',btn===b);btn.setAttribute('aria-pressed',String(btn===b))
+  btn.classList.toggle('on',btn.dataset.layer===next);btn.setAttribute('aria-pressed',String(btn.dataset.layer===next))
  }
  hide('#roadLegend',!roadMode);hide('#countLegend',roadMode);
  if(ready)map.setPaintProperty('roads','line-color',roadMode?neutralRoads:yellowRoads);
  if(flat)$('#map').classList.toggle('neutralBase',roadMode);
  // The legend tags are hidden in Volume mode, so their filter goes too.
- setStatuses(roadMode?statuses:[])
+ if(!roadMode)statuses=[];
+ markStatuses();
+}
+document.querySelectorAll('[data-layer]').forEach(b=>b.onclick=()=>{
+ setLayer(b.dataset.layer);setStatuses(statuses);View.link(true)
 });

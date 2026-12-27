@@ -3,6 +3,16 @@
 // Pages mark text with data-i / data-i-html / data-i-aria / data-i-title / data-i-ph and call tr('key',{n:1}) from code. {n} marks a value.
 const I18N={
 id:{
+ 'layers.short':'Lapisan',
+ 'lite.tip':'Peta Lite 2D tanpa animasi kendaraan',
+ 'sheet.up':'Perluas',
+ 'sheet.down':'Ringkas',
+ 'share':'Bagikan',
+ 'share.copied':'Tautan disalin',
+ 'share.manual':'Salin tautan ini untuk dibagikan.',
+ 'near.title':'Kamera sekitar',
+ 'near.same':'Lokasi sama',
+ 'help.view':'Geser pegangan panel untuk memperluas atau meringkas tampilan. Buka Lapisan dan pilih Lite untuk peta 2D yang lebih ringan. Kamera sekitar menampilkan hingga enam kamera dalam jarak lurus 5 km. Bagikan tautan untuk membuka kamera atau ikon kota yang sama dengan bacaan terbaru.',
  'suggested':'Saran · {n} kamera',
  'status.wait':'Menunggu pembaruan data',
  'sample.split':'{pct}% terukur · {fresh} baru · {held} sebelumnya',
@@ -125,6 +135,16 @@ id:{
  'video.unavailable':'Kamera ini sedang tidak tersedia.','video.opening':'Membuka video langsung…','stretch':'Ruas {name}','no.reading.tip':'Belum ada bacaan','vcount':'{n} simulasi · {cams} kamera terhubung · {links} ruas','vcount.off':'{cams} kamera terhubung · {links} ruas'
 },
 en:{
+ 'layers.short':'Layers',
+ 'lite.tip':'Lite 2D map without vehicle animations',
+ 'sheet.up':'Expand',
+ 'sheet.down':'Collapse',
+ 'share':'Share',
+ 'share.copied':'Link copied',
+ 'share.manual':'Copy this link to share the view.',
+ 'near.title':'Nearby cameras',
+ 'near.same':'Same location',
+ 'help.view':'Swipe the panel handle to expand or collapse it. Choose Lite in Layers for a lighter 2D map. Nearby cameras shows up to six cameras within 5 km in a straight line. Shared links open the same camera or landmark with the latest readings.',
  'suggested':'Suggestions · {n} cameras',
  'status.wait':'Waiting for data updates',
  'sample.split':'{pct}% measured · {fresh} fresh · {held} earlier',

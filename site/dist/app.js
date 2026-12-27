@@ -12,7 +12,8 @@ clock();setInterval(clock,1000);
 
 // Viewing a feed is local to this tab. Counts only come from scheduled measurements.
 function syncPlayer(){
- if(!panelOpen()||$('#cameraDetail').hidden||document.hidden||!cams[id])Player.stop();
+ if(!panelOpen()||$('#cameraDetail').hidden||document.hidden||!cams[id]||
+    mobile()&&document.body.dataset.sheet==='mini')Player.stop();
  else Player.watch(id,cams[id]);
 }
 function setPanel(open,keepPlayer){
@@ -21,13 +22,16 @@ function setPanel(open,keepPlayer){
  if(!keepPlayer)syncPlayer();
  scheduleTags();
 }
-$('#closePanel').onclick=()=>{closeSite(true);setPanel(false);if(mobile())window.scrollTo(0,0)};
+$('#closePanel').onclick=()=>{
+ if(site){closeSite(true);return}
+ setPanel(false);View.link();View.resize()
+};
 function overview(){
  hide('#overview',false);hide('#cameraDetail',true);backTo=null;
- setPanel(true);$('aside').scrollTop=0;
+ setPanel(true);View.present('overview');text('#sheetTitle',$('#scope').textContent);View.link();
 }
 $('#backToReadings').onclick=overview;
-$('#openPanel').onclick=()=>{overview();if(mobile())$('aside').scrollIntoView()};
+$('#openPanel').onclick=overview;
 document.addEventListener('visibilitychange',syncPlayer);
 window.addEventListener('pagehide',Player.stop);
 window.addEventListener('pageshow',e=>{if(e.persisted)syncPlayer()});
@@ -197,7 +201,10 @@ function list(){
  }
  if(!ids.length&&!places.length)box.textContent=tr('list.none');
 }
-function dropdown(on){hide('.dropdown',!on);if(on)list()}
+function dropdown(on){
+ hide('.dropdown',!on);$('#explore').classList.toggle('searchOpen',on);
+ if(on){View.layers(false);list()}
+}
 $('#region').onchange=()=>{
  $('#query').value='';filter='all';document.querySelectorAll('#filters button').forEach(b=>b.classList.toggle('on',b.dataset.f==='all'));
  const ids=updateRegionCount();
@@ -213,7 +220,7 @@ document.querySelectorAll('#filters button').forEach(b=>b.onclick=()=>{filter=b.
 document.querySelectorAll('[data-directory]').forEach(b=>b.onclick=()=>{
  $('#query').value='';
  const tab=$('#filters [data-f="'+b.dataset.directory+'"]');
- tab.click();hide('.dropdown',false);$('#list').scrollTop=0;
+ tab.click();dropdown(true);$('#list').scrollTop=0;
  if(mobile())window.scrollTo(0,0);
  tab.focus({preventScroll:true})
 });
@@ -222,11 +229,10 @@ $('#save').onclick=()=>{if(saved.has(id))saved.delete(id);else saved.add(id);loc
 // `from` is the landmark whose list the camera was picked from, so the camera can lead back to it.
 function choose(i,from){
  if(!cams[i])return;
- id=Number(i);dropdown(false);$('#query').value='';backTo=from||null;closeSite();
+ closeSite(false,true);id=Number(i);dropdown(false);$('#query').value='';$('#query').blur();backTo=from||null;
+ if(!inRegion(id))$('#region').value='';
  hide('#overview',true);hide('#cameraDetail',false);
- render();setPanel(true);refreshMap();center(id);
- $('aside').scrollTop=0;
- if(mobile())$('aside').scrollIntoView({block:'start'});
+ setPanel(true);View.present('camera');render();refreshMap();center(id);View.link();
 }
 function render(){
  updateRegionCount();dashboard();
@@ -272,7 +278,8 @@ function render(){
  hide('#heldKey',!shown.some(faded));
  text('#coverage',tr('coverage',{n:shown.filter(i=>trafficAt(i).usable).length}));
  text('#samplePeriod',tr('period'));
- showRoads();refreshSite();
+ showRoads();refreshSite();View.nearby();
+ if(document.body.dataset.panel==='overview')text('#sheetTitle',$('#scope').textContent);
  hide('#backToLandmark',!backTo);if(backTo)text('#backToLandmark','‹ '+backTo.name);
 }
 async function call(path){
@@ -318,10 +325,8 @@ async function start(){
   const text=normalizeStreet([c.cctv_name,c.dinas,c.region,roadLinks[i]?.name].join(' '));
   return {text,words:text.split(' ')};
  });
- const camera=new URLSearchParams(location.search).get('camera');
- const open=camera!==null&&/^\d+$/.test(camera)&&!!cams[Number(camera)]&&!cams[Number(camera)].skip;
- if(open)id=Number(camera);
- hide('#overview',open);hide('#cameraDetail',!open);
- render();setPanel(true);initMap();refreshStatus();
+ View.start();
+ initMap().catch(()=>{hide('#notice',false);text('#notice',tr('load.err'))});
+ refreshStatus();
 }
 start().catch(e=>{console.error(e);hide('#notice',false);text('#notice',tr('load.err'))});
