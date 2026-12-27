@@ -234,7 +234,7 @@ function textWidth(value,font){
  ruler.font=font+' Manrope, system-ui, sans-serif';
  return ruler.measureText(value).width
 }
-// Landmark navigation never changes the active CCTV feed or its rotation slot.
+// Landmark navigation preserves the selected camera and its rotation slot.
 const sites=Landmarks.places;
 function visitSite(place){
  $('#landmarkMenu').hidePopover?.();
@@ -257,7 +257,7 @@ function visitSite(place){
  if(matchMedia('(prefers-reduced-motion: reduce)').matches)map.easeTo({...target,duration:0});
  else map.flyTo({...target,duration:1250})
 }
-// The side panel lists the cameras nearest a landmark. It never changes `id`, the player or the detector.
+// Release the hidden stream while the landmark panel covers the player.
 let site=null,backTo=null,opener=null;
 function openSite(p){
  if(!site)opener=document.activeElement;
@@ -272,7 +272,7 @@ function openSite(p){
   b.append(name,document.createElement('b'));return b
  }));
  document.body.classList.add('siteOpen');
- setPanel(true,true);refreshSite();
+ setPanel(true);refreshSite();
  $('aside').scrollTop=0;
  $('#siteName').focus({preventScroll:true});
  View.present('site');View.link()
@@ -292,7 +292,7 @@ function closeSite(refocus,navigating=false){
  if(!site)return;
  site=null;
  document.body.classList.remove('siteOpen');
- if(!navigating){View.present($('#cameraDetail').hidden?'overview':'camera');View.link(true)}
+ if(!navigating){syncPlayer();View.present($('#cameraDetail').hidden?'overview':'camera');View.link(true)}
  if(refocus)[opener,$('#landmarkOpen')].find(el=>el?.offsetParent)?.focus()
 }
 addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]'))closeSite(true)});
@@ -567,6 +567,8 @@ function showRoads(){
  }
 }
 function setLayer(next){
+ // Shared congestion links omit the layer parameter.
+ next=next==='volume'?'volume':'roads';
  roadMode=next==='roads';
  for(const btn of document.querySelectorAll('[data-layer]')){
   btn.classList.toggle('on',btn.dataset.layer===next);btn.setAttribute('aria-pressed',String(btn.dataset.layer===next))

@@ -12,14 +12,14 @@ clock();setInterval(clock,1000);
 
 // Viewing a feed is local to this tab. Counts only come from scheduled measurements.
 function syncPlayer(){
- if(navigator.onLine===false||!panelOpen()||$('#cameraDetail').hidden||document.hidden||!cams[id]||
+ if(site||navigator.onLine===false||!panelOpen()||$('#cameraDetail').hidden||document.hidden||!cams[id]||
     mobile()&&document.body.dataset.sheet==='mini')Player.stop();
  else Player.watch(id,cams[id]);
 }
-function setPanel(open,keepPlayer){
+function setPanel(open){
  $('aside').hidden=!open;hide('#openPanel',open);
  document.body.classList.toggle('panelClosed',!open);
- if(!keepPlayer)syncPlayer();
+ syncPlayer();
  scheduleTags();
 }
 $('#closePanel').onclick=()=>{

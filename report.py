@@ -3,7 +3,7 @@ import csv,json,sys,hashlib
 from pathlib import Path
 from collections import Counter
 import numpy as np
-from traffic import CAM,ROOT,WEB
+from traffic import CAM,ROOT
 from calibrate import fit,analyze
 
 def crosses(gate,track):
@@ -92,6 +92,5 @@ def publish(folders):
         w.writerow(['index','camera','region','baseline_profile','decoded_windows','training_examples','positive_pseudo_labels','moving_tracks','unstable_windows','fit_crossings','second_sample_crossings','x1','y1','x2','y2','collection_results','retrieved_WIB'])
         w.writerows(allrows)
     (ROOT/'calibration.json').write_text(json.dumps(info,separators=(',',':')))
-    (WEB/'lines.json').write_text(json.dumps({k:[d['status'],d.get('repeat',0)] for k,d in info.items()},separators=(',',':')))
     print(dict(counts))
 if __name__=='__main__':publish([Path(x) for x in sys.argv[1:]])

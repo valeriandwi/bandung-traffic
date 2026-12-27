@@ -33,17 +33,19 @@ async function worker(){
  }
  assert.equal((await get('/atlas?camera=48&lite=1')).url,origin+'/atlas?camera=48&lite=1')
  online=false
- for(const path of ['/','/atlas?camera=48','/atlas.html','/offline.html'])assert.equal(await get(path),'/offline.html')
+ for(const path of ['/','/atlas?camera=48','/atlas.html','/offline.html','/offline.html?lang=id','/offline.html?lang=en'])assert.equal(await get(path),'/offline.html')
  for(const path of ['/i18n.js','/pwa.js','/pwa.css','/manrope.woff2'])assert.equal(await get(path,'cors'),path)
  for(const path of ['/live/0/index.m3u8','/live/0/a.ts','/daily','/export.csv','/insights?camera=1',
                      '/status?since=123','/cameras.json','/unknown','https://tiles.test/1/2.png']){
   assert.equal(get(path),undefined);assert.equal(get(path,'cors'),undefined);assert(!store.has(path))
  }
+ assert.equal(get('/offline.html?lang=id','cors'),undefined)
+ assert.equal(get('/pwa.js?other=1','cors'),undefined)
  assert.equal(get('/','navigate','POST'),undefined)
  assert.equal(get('/icon-192.png','cors','GET',{Range:'bytes=1-2'}),undefined)
  console.log('Worker install, cache cleanup, navigation and live-data exclusions passed')
 }
-async function install(standalone,apple){
+async function install(standalone,apple,blocked=false){
  const dom=new JSDOM(read('atlas.html'),{url:origin+'/?lang=en',runScripts:'outside-only'})
  const w=dom.window,d=w.document
  try{
@@ -51,14 +53,22 @@ async function install(standalone,apple){
   let url
   serviceWorker.register=async path=>{url=path}
   Object.defineProperty(w,'isSecureContext',{value:true})
-  Object.defineProperty(w.navigator,'serviceWorker',{value:serviceWorker})
+  Object.defineProperty(w.navigator,'serviceWorker',{get(){
+   if(blocked)throw new w.DOMException('Blocked','SecurityError')
+   return serviceWorker
+  }})
   if(apple)Object.defineProperty(w.navigator,'userAgent',{value:'iPhone'})
   w.matchMedia=()=>({matches:standalone})
   w.HTMLDialogElement.prototype.showModal=function(){this.open=true}
   w.HTMLDialogElement.prototype.close=function(){this.open=false}
   w.eval(read('i18n.js')+'\n;'+read('pwa.js'))
-  assert.equal(url,'/sw.js')
   const button=d.querySelector('.installApp')
+  if(blocked){
+   assert.equal(url,undefined);assert(button.hidden)
+   assert(d.querySelector('#offlineNotice a').hidden)
+   return
+  }
+  assert.equal(url,'/sw.js')
   assert.equal(button.hidden,standalone)
   if(standalone)return
   button.click()
@@ -91,7 +101,7 @@ function offline(lang){
 }
 ;(async()=>{
  await worker()
- await install(false,false);await install(false,true);await install(true,false)
+ await install(false,false);await install(false,true);await install(true,false);await install(false,false,true)
  offline('id');offline('en')
  console.log('Install controls, native prompt, Apple instructions and saved views passed')
 })().catch(e=>{console.error(e);process.exitCode=1})

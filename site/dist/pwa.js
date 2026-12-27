@@ -4,7 +4,9 @@ const AtlasPWA=(()=>{
  const byId=id=>document.getElementById(id);
  const levels=['moving','slow','heavy','stopped'];
  function read(){
-  const items=JSON.parse(localStorage.getItem(key)||'[]');
+  const raw=localStorage.getItem(key);
+  let items;
+  try{items=JSON.parse(raw||'[]')}catch{return []}
   return Array.isArray(items)?items.filter(r=>r&&typeof r.id==='string'&&typeof r.name==='string'):[]
  }
 
@@ -70,9 +72,11 @@ const AtlasPWA=(()=>{
   (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
  const dialog=byId('installInfo');
  let promptEvent=null,installed=false;
- const supported=window.isSecureContext&&'serviceWorker' in navigator;
+ let worker;
+ // Some browsers expose the property but block access under privacy settings.
+ try{if(window.isSecureContext)worker=navigator.serviceWorker}catch{}
  function updateInstall(){
-  for(const b of controls)b.hidden=!supported||installed||standalone.matches||!!navigator.standalone
+  for(const b of controls)b.hidden=!worker||installed||standalone.matches||!!navigator.standalone
  }
  async function install(){
   if(promptEvent){
@@ -100,14 +104,14 @@ const AtlasPWA=(()=>{
  function connection(){
   notice.hidden=navigator.onLine!==false;
   const link=notice.querySelector('a');
-  link.hidden=!supported||!navigator.serviceWorker.controller;
+  link.hidden=!worker?.controller;
   link.href='/offline.html?lang='+lang
  }
  addEventListener('offline',connection);addEventListener('online',connection);
  connection();
- if(supported){
-  navigator.serviceWorker.addEventListener('controllerchange',connection);
-  navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'})
+ if(worker){
+  worker.addEventListener('controllerchange',connection);
+  worker.register('/sw.js',{scope:'/',updateViaCache:'none'})
    .catch(error=>console.warn('Atlas offline setup failed',error))
  }
  return {remember}

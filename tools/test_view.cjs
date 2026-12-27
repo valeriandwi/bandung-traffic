@@ -7,6 +7,11 @@ const tick=(ms=5)=>new Promise(resolve=>setTimeout(resolve,ms))
 async function check(lang,route,width=390){
  const {window:w}=new JSDOM(read('atlas.html'),{runScripts:'outside-only',url:'https://bandungtraffic.test/?lang='+lang+route,pretendToBeVisual:true});
  const d=w.document,$=s=>d.querySelector(s);
+ const navigate=direction=>new Promise((resolve,reject)=>{
+  const timeout=w.setTimeout(()=>reject(Error('Missing popstate on '+direction)),2000)
+  w.addEventListener('popstate',()=>{w.clearTimeout(timeout);resolve()},{once:true})
+  w.history[direction]()
+ })
  try{
  let clipboard=''
  const now=Date.now()/1000
@@ -17,6 +22,7 @@ async function check(lang,route,width=390){
  status.states[48].quality={score:52,reason:'dark'}
  const cameras=JSON.parse(read('cameras.json'))
  w.localStorage.setItem('atlas-favorites','[48,999999]')
+ if(lang==='en')w.localStorage.setItem('atlas-offline-favorites-v1','{broken')
  let historyCalls=0,fixes=0,deny=false
  const historyData={camera:48,weekday:0,end:'08:00',patterns:[{day:0,hour:8,days:3,level:'slow'}],
   trend:Array.from({length:6},(_,i)=>({time:'07:'+i+'0',rate:i?i*4:null,seconds:i?15:0,level:i===5?'heavy':i===4?'slow':null}))}
@@ -63,6 +69,13 @@ async function check(lang,route,width=390){
  assert.deepEqual(loaded,route.includes('lite=1')?[]:['maplibre-gl.js','landmark3d.js','vehicles.js'])
  assert.equal($('#notice').hidden,route.includes('lite=1'))
  assert.equal(txt('.version'),'v1.5')
+ const checkLayer=layer=>{
+  assert.equal($('[data-layer].on')?.dataset.layer,layer)
+  assert.equal($('[data-layer][aria-pressed=true]')?.dataset.layer,layer)
+  assert.equal($('#roadLegend').hidden,layer!=='roads')
+  assert.equal($('#countLegend').hidden,layer!=='volume')
+ }
+ checkLayer('roads')
  assert.equal(fixes,0);assert.equal(historyCalls,0)
  assert.deepEqual(JSON.parse(w.localStorage.getItem('atlas-favorites')),[cameras[48].id])
  const offlineKey='atlas-offline-favorites-v1'
@@ -188,17 +201,25 @@ async function check(lang,route,width=390){
  $('#linkClose').click()
  w.navigator.clipboard.writeText=saved
  assert(clipboard.includes('layer=volume'));assert(!clipboard.includes('lang='))
- w.history.back();await tick(25)
- assert.equal(U.getId(),48)
- w.history.forward();await tick(25);assert.equal(U.getId(),next)
+ await navigate('back')
+ assert.equal(U.getId(),48);checkLayer('roads')
+ await navigate('forward');assert.equal(U.getId(),next);checkLayer('volume')
  $('#backToReadings').click();assert(!w.location.href.includes('camera='))
  assert.equal($('#cameraDetail').hidden,true);assert.equal($('#overview').hidden,false)
  U.select(49);assert.equal($('#alternatives').open,true)
+ const video=$('#picture video'),source=video.getAttribute('src')
+ assert.equal(source,'/live/49/index.m3u8')
  U.place();assert.equal(txt('#siteName'),'Gedung Sate')
+ assert.equal(U.getId(),49);assert(!video.hasAttribute('src'),'hidden landmark stream is still active')
+ d.dispatchEvent(new w.Event('visibilitychange'))
+ assert(!video.hasAttribute('src'))
+ $('#closePanel').click()
+ assert.equal(video.getAttribute('src'),source)
+ U.place()
  assert(w.location.href.includes('landmark=sate'))
  $('#nearby button').click()
  assert(w.location.href.includes('camera='))
- w.history.back();await tick(25);assert(d.body.classList.contains('siteOpen'),'landmark lost on back '+w.location.href)
+ await navigate('back');assert(d.body.classList.contains('siteOpen'),'landmark lost on back '+w.location.href)
  }finally{w.close()}
 }
-;(async()=>{for(const lang of ['id','en'])for(const [route,width] of [['&camera=48&lite=1',390],['&camera=48&lite=0',1280],['&landmark=sate&lite=1',360],['&camera=invalid&lite=1',390]])await check(lang,route,width)})().catch(e=>{console.error(e);process.exitCode=1})
+;(async()=>{for(const lang of ['id','en'])for(const [route,width] of [['&camera=48&lite=1',390],['&camera=48&lite=0',1280],['&landmark=sate&lite=1',360],['&camera=invalid&lite=1&layer=invalid',390]])await check(lang,route,width)})().catch(e=>{console.error(e);process.exitCode=1})

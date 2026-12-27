@@ -1,7 +1,7 @@
 'use strict';
 // Bump the cache name when changing the offline page or its dependencies.
 const prefix='bandung-atlas-offline-';
-const version=prefix+'1.5.0';
+const version=prefix+'1.5.1';
 const files=['/offline.html','/pwa.css','/pwa.js','/i18n.js','/manrope.woff2',
  '/manifest.webmanifest','/icon-192.png','/icon-512.png','/apple-touch-icon.png','/icon-maskable.png'];
 const pages=new Set(['/','/atlas','/atlas.html']);
@@ -41,7 +41,8 @@ self.addEventListener('fetch',event=>{
  }
  // Only the small offline interface belongs in Cache Storage. The map,
  // CCTV, status, reports and exports always use the normal network path.
- if(!files.includes(url.pathname)||url.search)return;
+ const offlinePage=req.mode==='navigate'&&url.pathname==='/offline.html';
+ if(!files.includes(url.pathname)||(url.search&&!offlinePage))return;
  if(['/i18n.js','/pwa.js','/pwa.css','/manifest.webmanifest'].includes(url.pathname)){
   event.respondWith(fetch(req).then(async res=>res.status<500?res:await cached(url.pathname)||res)
    .catch(async()=>await cached(url.pathname)||Response.error()))
