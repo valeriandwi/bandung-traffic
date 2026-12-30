@@ -31,7 +31,16 @@ async function check(lang,route,width=390){
   if(deny)return error({code:1})
   ok({coords:{latitude:Number(cameras[48].lat),longitude:Number(cameras[48].lng)}})
  }}
- w.fetch=async url=>{
+ let submission
+ w.fetch=async (url,options)=>{
+  if(url==='/incidents'){
+   if(options.method==='POST'){submission=JSON.parse(options.body);return {status:202}}
+   return {ok:true,json:async()=>({now,ttl:3600,feed:true,items:[
+    {camera:cameras[48].id,kind:'crash',state:'approved',stamp:now-60},
+    {camera:cameras[48].id,kind:'flood',state:'nearby',meters:87,stamp:now-15,source:'https://data.petabencana.id/'},
+    {camera:cameras[48].id,kind:'flood',state:'nearby',meters:123,stamp:now-3700}
+   ]})}
+  }
   if(url.startsWith('/insights?')){
    historyCalls++;assert.equal(url,'/insights?camera=48')
    return {ok:true,json:async()=>historyData}
@@ -104,7 +113,7 @@ async function check(lang,route,width=390){
   assert(!$('#quickList button'));assert(!$('#retryLocation').hidden)
   assert(txt('#quickNote').includes(lang==='en'?'Allow':'Izinkan'))
   status.states[47].road.level='heavy'
-  status.states[48].road.level='stopped'
+  Object.assign(status.states[48].road,{level:'stopped',queued:75})
   status.states[50].road.level='stopped' // expired
   U.render()
   $('[data-quick=hotspots]').click()
@@ -113,6 +122,21 @@ async function check(lang,route,width=390){
   assert.equal(U.getId(),48);assert.equal(historyCalls,0)
   assert.equal($('#confidenceValue').dataset.tone,'low')
   assert.equal(txt('#qualityValue'),'52 / 100')
+  await tick()
+  assert.equal($('#incidentList').children.length,2)
+  assert(txt('#incidentList').includes('87 m'))
+  assert(txt('#incidentList').includes(lang==='en'?'Crash':'Kecelakaan'))
+  $('#reportOpen').click()
+  $('#reportKind').value='flood'
+  $('#reportNote').value='Test location'
+  await $('#reportForm').onsubmit({preventDefault(){}})
+  assert.deepEqual(submission,{camera:cameras[48].id,kind:'flood',note:'Test location'})
+  assert(txt('#reportResult').includes(lang==='en'?'review':'peninjauan'))
+  $('#reportClose').click()
+  assert.equal($('#incidentList').children.length,2)
+  assert(txt('#briefText').includes('75%'))
+  assert(txt('#briefAge').includes('11')&&txt('#briefAge').includes('12'))
+  assert(txt('#briefStreet').length>0)
   assert($('#unusual').hidden)
   $('#insights').open=true;await tick(20)
   assert.equal(historyCalls,1)
@@ -127,6 +151,9 @@ async function check(lang,route,width=390){
   U.select(47)
   assert.equal($('#confidenceValue').dataset.tone,'high')
   assert(!$('#unusual').hidden)
+  assert(txt('#briefText').includes(lang==='en'?'usually lighter':'Biasanya'))
+  assert(!txt('#briefText').includes('75%'))
+  assert(!$('#incidentList article'))
   assert(!$('#insights').open);assert($('#historyContent').hidden)
   $('#backToReadings').click();$('#quickClose').click()
   assert(!$('#network').hidden&&!$('#overview').hidden)
@@ -151,12 +178,14 @@ async function check(lang,route,width=390){
   assert($('#volumeCard').hidden&&$('#stats').hidden)
   assert(txt('#readingState').includes(lang==='id'?'ada gerakan':'movement near'))
   assert.equal(txt('#qualityValue'),'35 / 100')
+  assert.equal(txt('#briefText'),txt('#readingState'))
   // An independent traffic estimate can survive a rejected volume.
   U.states()[46]={...uncertain,road:row(1).road}
   $('[data-layer=volume]').click()
   U.render()
   assert($('#volumeCard').hidden)
   assert(!txt('#readings').includes('NaN'))
+  assert(txt('#briefText').includes(lang==='en'?'flowing':'lancar'))
   $('[data-layer=roads]').click()
   U.states()[46]={...uncertain,zeroReason:'quality'}
   U.render()
@@ -164,13 +193,21 @@ async function check(lang,route,width=390){
   U.states()[46]={...row(1),counts:Array(8).fill(0),road:null}
   U.render()
   assert(!$('#volumeCard').hidden);assert.equal(txt('#rate'),'0')
+  assert(txt('#briefText').includes(lang==='en'?'No crossings':'Tidak ada kendaraan'))
+  U.states()[46].quality={score:0,reason:'frozen'}
+  U.render()
+  assert(txt('#briefText').includes(lang==='en'?'frozen':'macet'))
   U.select(47)
   assert.equal(txt('#qualityValue'),'40 / 100')
+  assert(txt('#briefText').includes(lang==='en'?'6 vehicles':'6 kendaraan'))
+  assert(txt('#briefText').includes('13'))
   assert.equal($('#confidenceValue').dataset.tone,'none')
   assert($('#unusual').hidden)
   Object.defineProperty(w.navigator,'onLine',{value:false,configurable:true})
   w.dispatchEvent(new w.Event('offline'))
   assert(!$('#offlineNotice').hidden)
+  assert(txt('#briefText').includes(lang==='en'?'Connection lost':'Koneksi terputus'))
+  assert.equal(txt('#briefAge'),'')
   assert.equal(Object.keys(U.states()).length,0)
   const count=polls.length
   await U.refreshStatus();assert.equal(polls.length,count)

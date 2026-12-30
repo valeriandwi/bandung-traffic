@@ -61,7 +61,7 @@ traffic.example.com {
 }
 ```
 
-The public page has no login. The service only serves listed assets and read-only data. Video uses the provider's live segments. Each active viewer uses outbound bandwidth. The relay limits concurrent upstream fetches to four and caches up to 32 MiB of recent chunks. Test viewer load before sharing widely and set appropriate connection and bandwidth limits at the proxy.
+The public page has no login. Visitors can [submit incident reports for review](INCIDENTS.md). Keep the report database writable and rate-limit POST requests at the reverse proxy. Video uses the provider's live segments. Each active viewer uses outbound bandwidth. The relay limits concurrent upstream fetches to four and caches up to 32 MiB of recent chunks. Test viewer load before sharing widely and set appropriate connection and bandwidth limits at the proxy.
 
 ## Automatic learning on a small VPS
 

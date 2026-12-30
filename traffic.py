@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 import mimetypes
-import playback, rotation_model, insights
+import playback, rotation_model, insights, incidents
 from quality import FrameQuality, NightZero
 from status_feed import StatusFeed
 import riders, regional, calibrate, twowheel, congestion, live, daily
@@ -876,8 +876,25 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self.send(code=204 if self.allowed() else 403)
     def do_POST(self):
-        self.send(code=405)
+        if self.path!='/incidents':
+            return self.send(code=405)
+        if (not self.host_allowed() or self.headers.get('Sec-Fetch-Site')!='same-origin'
+                or not self.headers.get('Origin') or self.headers.get('X-Atlas-Report')!='1'):
+            return self.send(code=403)
+        if self.headers.get_content_type()!='application/json' or self.headers.get('Transfer-Encoding'):
+            return self.send(code=400)
+        try:
+            size=int(self.headers.get('Content-Length','0'))
+            if not 0<size<=2048:return self.send(code=413)
+            data=json.loads(self.rfile.read(size))
+            code=incidents.submit(incidents.database(history),CAM,data,int(time.time()))
+        except (ValueError,RecursionError):return self.send(code=400)
+        except (sqlite3.Error,OSError):return self.send(code=503)
+        self.send(code=code)
     def serve_public(self,path):
+        if path=='/incidents':
+            try:return self.send(incidents.snapshot(incidents.database(history),CAM))
+            except (sqlite3.Error,OSError):return self.send(code=503)
         if path.startswith('/live/'):
             return relay.serve(path,self.send)
         if self.static(path):
