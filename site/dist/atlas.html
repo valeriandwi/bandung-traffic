@@ -73,14 +73,7 @@
 <div class="row"><label id="agency"></label><button id="jumpNear" hidden data-i="near.title" aria-controls="alternatives"></button><button id="share" class="shareLink"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14 14 10M8 10l-2 2a4 4 0 1 0 6 6l2-2M16 14l2-2a4 4 0 1 0-6-6l-2 2"/></svg><span data-i="share"></span></button><button id="save" aria-pressed="false" data-i-title="save" data-i-aria="save">☆</button></div>
 <h1 id="name" tabindex="-1"></h1>
 <div class="row meta"><span id="coords"></span><button id="center" data-i="locate">Lihat di peta</button></div>
-<section id="streetBrief" hidden>
- <div><strong id="briefStreet"></strong><span id="briefAge"></span></div>
- <p id="briefText"></p>
-</section>
-<section id="incidents">
- <div class="row"><strong data-i="inc.title"></strong><button id="reportOpen" data-i="inc.report"></button></div>
- <div id="incidentList"></div>
-</section>
+<div id="floodReports" hidden></div>
 <div id="picture">
 <iframe id="viewer" hidden data-i-title="player.title" referrerpolicy="no-referrer" allow="autoplay; fullscreen" sandbox="allow-scripts allow-same-origin" allowfullscreen></iframe>
 <video hidden playsinline muted autoplay controls preload="none" data-i-aria="video.aria"></video>
@@ -163,19 +156,6 @@
 <h3 data-i="data.csv.h"></h3><p data-i="data.csv"></p><p data-i="data.csv.open"></p><dl><dt>date</dt><dd data-i="data.col.date"></dd><dt>hour_wib</dt><dd data-i="data.col.hour_wib"></dd><dt>camera</dt><dd data-i="data.col.camera"></dd><dt>camera_label</dt><dd data-i="data.col.camera_label"></dd><dt>street</dt><dd data-i="data.col.street"></dd><dt>landmark</dt><dd data-i="data.col.landmark"></dd><dt>latitude</dt><dd data-i="data.col.latitude"></dd><dt>longitude</dt><dd data-i="data.col.longitude"></dd><dt>minutes_sampled</dt><dd data-i="data.col.minutes_sampled"></dd><dt>counted_vehicles</dt><dd data-i="data.col.counted_vehicles"></dd><dt>counted_two_wheelers</dt><dd data-i="data.col.counted_two_wheelers"></dd><dt>counted_cars</dt><dd data-i="data.col.counted_cars"></dd><dt>counted_trucks</dt><dd data-i="data.col.counted_trucks"></dd><dt>counted_buses</dt><dd data-i="data.col.counted_buses"></dd><dt>estimated_vehicles_per_hour</dt><dd data-i="data.col.estimated_vehicles_per_hour"></dd><dt>most_common_status</dt><dd data-i="data.col.most_common_status"></dd><dt>status_readings</dt><dd data-i="data.col.status_readings"></dd></dl>
 <h3 data-i="data.credit.h"></h3><p data-i="data.credit"></p>
 <ul class="links"><li><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors (ODbL 1.0)</a></li><li><a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a></li><li><a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a></li></ul>
-</dialog>
-<dialog id="reportDialog" aria-labelledby="reportTitle">
- <form id="reportForm">
-  <div class="row"><h2 id="reportTitle" data-i="inc.report"></h2><button type="button" id="reportClose" data-i="close"></button></div>
-  <strong id="reportLocation"></strong>
-  <p data-i="inc.review"></p>
-  <label><span data-i="inc.kind"></span>
-   <select id="reportKind" required><option value="" data-i="inc.choose"></option><option value="crash" data-i="inc.crash"></option><option value="flood" data-i="inc.flood"></option></select>
-  </label>
-  <label><span data-i="inc.note"></span><input id="reportNote" maxlength="160" autocomplete="off"></label>
-  <button id="reportSend" type="submit" data-i="inc.send"></button>
-  <p id="reportResult" role="status"></p>
- </form>
 </dialog>
 <dialog id="installInfo" aria-labelledby="installTitle">
  <div class="row"><h2 id="installTitle" data-i="pwa.install"></h2><button id="installClose" data-i="close"></button></div>

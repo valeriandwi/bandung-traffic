@@ -48,36 +48,10 @@ const Insights=(()=>{
  function unusual(c){
   return connected&&c?.usual&&c.age<=300&&c.days>=2&&c.quality>=60&&c.tracks>=4&&c.seconds>=8
  }
- // A live player can be several minutes ahead of the last measurement.
- function streetBrief(row,c,frozen){
-  const panel=$('#streetBrief'),link=roadLinks[id];
-  panel.hidden=!!cams[id].external;
-  if(panel.hidden)return;
-  const state=states[id];
-  const reason=currentTime()-state?.sourceTime<=MAP_LIMIT&&state.zeroReason;
-  const blocked=!connected?'brief.off':offline(id)?'cam.unavailable':frozen?'signal.frozen':null;
-  let message;
-  if(blocked)message=tr(blocked);
-  else if(!c)message=zeroMessages[reason]||tr('brief.wait');
-  else if(c.volume){
-   const n=sum(row.counts);
-   message=tr(n===1?'brief.single':n?'brief.volume':'brief.zero',{n,s:row.seconds})
-  }else{
-   message=tr(`brief.${c.level}`);
-   if(unusual(c))message+=' '+tr('brief.usual');
-   else if(c.queued>0&&c.queued<=100)message+=' '+tr('brief.queue',{q:c.queued})
-  }
-  text('#briefStreet',link?.name?tr('road.near',{name:streetName(id)}):title(id));
-  const duration=c&&!c.volume&&c.seconds>0?tr('measured.s',{n:c.seconds})+' · ':'';
-  text('#briefAge',!blocked&&c?duration+ago(c.age):'');
-  text('#briefText',message);
-  panel.style.setProperty('--brief-color',!blocked&&c&&!c.volume?c.color:'#939ba4')
- }
  function signal(){
+  FloodReports.refresh();
   const row=reading(id),c=condition(id);
   const frozen=states[id]?.quality?.reason==='frozen';
-  streetBrief(row,c,frozen);
-  Incidents.refresh();
   const q=frozen||states[id]?.zeroReason?states[id].quality:row.quality;
   const panel=$('#signalCard');
   panel.hidden=!!cams[id].external||(!q&&!c);
@@ -314,39 +288,37 @@ const Insights=(()=>{
  return {init,refresh,toggleFavorite}
 })();
 
-// Public incident reports are independent of the traffic classification.
-const Incidents=(()=>{
- const list=$('#incidentList'),dialog=$('#reportDialog'),form=$('#reportForm');
- let data=null,next=0,loading=false,target='',sending=false,expires,lastKey;
+// One shared snapshot per tab, independent of the traffic sample and live player.
+const FloodReports=(()=>{
+ const box=$('#floodReports');
+ let data=null,next=0,loading=false,expires,lastKey;
  function paint(){
-  if(!list.isConnected)return;
-  const now=data?data.now+(Date.now()-data.received)/1000:currentTime();
-  const rows=(data?.items||[]).filter(r=>r.camera===cams[id].id&&r.stamp+data.ttl>now);
-  const key=JSON.stringify([id,navigator.onLine,!!data,loading,data?.feed,rows]);
+  if(!box.isConnected)return;
+  const now=data?data.now+(Date.now()-data.received)/1000:0;
+  const reports=(data?.items||[]).filter(r=>r.camera===cams[id].id&&r.kind==='flood'&&
+   r.state==='nearby'&&r.stamp+data.ttl>now);
+  const status=navigator.onLine===false?'down':(!data&&loading||data?.checked===0)?'loading':
+   !data?.feed?'down':reports.length?'near':'empty';
+  const key=JSON.stringify([id,status,reports]);
   if(lastKey===key)return;
   lastKey=key;
-  list.replaceChildren();
   clearTimeout(expires);
-  const note=s=>list.append(nodeText('div',tr(`inc.${s}`)));
-  if(navigator.onLine===false||!data){note(loading?'loading':'error');return}
-  for(const r of rows){
-   const card=document.createElement('article');
-   const label=r.state==='nearby'?tr('inc.nearby',{m:r.meters}):tr(`inc.${r.kind}`);
-   card.append(nodeText('strong',label));
+  box.hidden=false;
+  box.classList.toggle('nearFlood',status==='near');
+  const link=document.createElement('a');
+  link.textContent='PetaBencana';
+  link.href='https://petabencana.id/';
+  link.target='_blank';link.rel='noopener noreferrer';
+  box.replaceChildren(link,' · ');
+  if(status!=='near'){box.append(tr(`flood.${status}`));return}
+  for(const r of reports){
+   const line=document.createElement('div');
    const stamp=new Date(r.stamp*1000).toLocaleTimeString('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'});
-   card.append(stamp+' WIB · ');
-   if(r.source){
-    const link=nodeText('a',r.state==='nearby'?'PetaBencana':tr('inc.manual'));
-    link.href=r.source;link.target='_blank';link.rel='noopener noreferrer';
-    card.append(link)
-   }else card.append(tr('inc.approved'));
-   list.append(card)
+   line.textContent=stamp+' WIB · '+tr('flood.near',{m:r.meters});
+   box.append(line)
   }
-  if(!rows.length)note('empty');
-  if(!data.feed)note('down');
-  if(rows.length)expires=setTimeout(paint,Math.max(1000,(Math.min(...rows.map(r=>r.stamp))+data.ttl-now)*1000+100))
+  expires=setTimeout(paint,Math.max(1000,(Math.min(...reports.map(r=>r.stamp))+data.ttl-now)*1000+100))
  }
- function nodeText(tag,s){const n=document.createElement(tag);n.textContent=s;return n}
  async function refresh(){
   if(navigator.onLine===false){data=null;next=0;paint();return}
   if(document.hidden||!panelOpen()||site)return;
@@ -356,31 +328,8 @@ const Incidents=(()=>{
    const response=await (await call('/incidents')).json();
    if(!Array.isArray(response.items)||!Number.isFinite(response.now)||!Number.isFinite(response.ttl))throw Error();
    data={...response,received:Date.now()}
-  }
-  catch{data=null}
-  finally{loading=false;next=Date.now()+(data?60000:30000);paint()}
+  }catch{data=null}
+  finally{loading=false;next=Date.now()+(data?.checked===0?5000:data?60000:30000);paint()}
  }
- $('#reportOpen').onclick=()=>{
-  if(sending)return;
-  target=cams[id].id;
-  text('#reportLocation',[...new Set([streetName(id),title(id)])].join(' · '));
-  form.reset();text('#reportResult','');$('#reportSend').disabled=false;dialog.showModal()
- };
- $('#reportClose').onclick=()=>dialog.close();
- form.onsubmit=async event=>{
-  event.preventDefault();
-  if(sending||$('#reportSend').disabled)return;
-  sending=true;$('#reportSend').disabled=true;
-  let result='failed';
-  try{
-   const response=await fetch('/incidents',{method:'POST',signal:AbortSignal.timeout(8000),
-    headers:{'Content-Type':'application/json','X-Atlas-Report':'1'},
-    body:JSON.stringify({camera:target,kind:$('#reportKind').value,note:$('#reportNote').value})});
-   if(response.status===202)result='sent';
-   if(response.status===429)result='busy'
-  }catch{}
-  sending=false;$('#reportSend').disabled=result==='sent';
-  text('#reportResult',tr(`inc.${result}`))
- };
  return {refresh}
 })();

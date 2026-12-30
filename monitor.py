@@ -258,7 +258,9 @@ def serve(args):
         if u.scheme!='https' or not u.netloc or u.path:raise ValueError('Expected an HTTPS origin without a trailing slash')
         server.hosts.add(u.netloc);server.origins.add(args.origin)
     print('Hub',args.bind,args.port,flush=True)
-    server.serve_forever()
+    flood_stop=t.incidents.feed.start(t.CAM)
+    try:server.serve_forever()
+    finally:flood_stop.set()
 
 def main():
     p=argparse.ArgumentParser()

@@ -876,25 +876,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self.send(code=204 if self.allowed() else 403)
     def do_POST(self):
-        if self.path!='/incidents':
-            return self.send(code=405)
-        if (not self.host_allowed() or self.headers.get('Sec-Fetch-Site')!='same-origin'
-                or not self.headers.get('Origin') or self.headers.get('X-Atlas-Report')!='1'):
-            return self.send(code=403)
-        if self.headers.get_content_type()!='application/json' or self.headers.get('Transfer-Encoding'):
-            return self.send(code=400)
-        try:
-            size=int(self.headers.get('Content-Length','0'))
-            if not 0<size<=2048:return self.send(code=413)
-            data=json.loads(self.rfile.read(size))
-            code=incidents.submit(incidents.database(history),CAM,data,int(time.time()))
-        except (ValueError,RecursionError):return self.send(code=400)
-        except (sqlite3.Error,OSError):return self.send(code=503)
-        self.send(code=code)
+        self.send(code=405)
     def serve_public(self,path):
         if path=='/incidents':
-            try:return self.send(incidents.snapshot(incidents.database(history),CAM))
-            except (sqlite3.Error,OSError):return self.send(code=503)
+            return self.send(incidents.feed.snapshot())
         if path.startswith('/live/'):
             return relay.serve(path,self.send)
         if self.static(path):
@@ -1026,10 +1011,12 @@ def main():
     threading.Thread(target=saver,name='saver',daemon=True).start()
     signal.signal(signal.SIGTERM,stopped)
     if opts.open:webbrowser.open(LOCAL+'/' + (f'?camera={opts.camera}' if opts.camera is not None else ''))
+    flood_stop=incidents.feed.start(CAM)
     try:server.serve_forever()
     except KeyboardInterrupt:
         if pool:pool.stop.set()
         if collector:collector.stop.set()
         server.server_close()
         save()
+    finally:flood_stop.set()
 if __name__=='__main__':main()
