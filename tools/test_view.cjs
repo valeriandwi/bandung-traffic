@@ -35,7 +35,11 @@ async function check(lang,route,width=390){
  w.fetch=async url=>{
   if(url==='/incidents'){
    floodRequests++
-   return {ok:true,json:async()=>({now,ttl:3600,feed:true,checked:now,items:[
+   return {ok:true,json:async()=>({now,ttl:3600,feed:true,checked:now,points:[
+    {lng:107.61,lat:-6.92,stamp:now-30},
+    {lng:107.61,lat:-6.92,stamp:now-30},
+    {lng:107.65,lat:-6.91,stamp:now-3601}
+   ],items:[
     {camera:cameras[48].id,kind:'crash',state:'approved',stamp:now-60},
     {camera:cameras[48].id,kind:'flood',state:'nearby',meters:87,stamp:now-15},
     {camera:cameras[48].id,kind:'flood',state:'nearby',meters:123,stamp:now-3700}
@@ -70,7 +74,7 @@ async function check(lang,route,width=390){
  const append=d.head.append.bind(d.head)
  d.head.append=script=>{loaded.push(script.getAttribute('src'));append(script);if(script.onload)queueMicrotask(()=>script.onerror(new Error('3D unavailable in test')))}
  w.console.warn=err=>{if(err?.message!=='3D unavailable in test')throw err}
- w.eval(js+'\nwindow.test={render,refreshStatus,states:()=>states,getId:()=>id,select:choose,getMap:()=>flat,place:()=>visitSite(sites[0])}')
+ w.eval(js+'\nwindow.test={render,refreshStatus,states:()=>states,getId:()=>id,select:choose,getMap:()=>flat,place:()=>visitSite(sites[0]),projectFlood:(project,three)=>{const oldFlat=flat,oldMap=map;try{flat=three?null:{latLngToContainerPoint:project};map={project};return FloodReports.position({width:390,height:700})}finally{flat=oldFlat;map=oldMap}}}')
  await tick(60)
  const U=w.test,txt=s=>$(s).textContent
  console.log(lang,width,route)
@@ -94,6 +98,26 @@ async function check(lang,route,width=390){
  assert.equal(snapshots[0].at,status.states[48].road.observed)
  assert.equal(snapshots[0].level,'moving')
  if(route.includes('camera=invalid')){
+  assert.equal(floodRequests,1)
+  assert.equal(d.querySelectorAll('#floodPins button').length,1)
+  const pin=$('#floodPins button')
+  for(const three of [true,false]){
+   U.projectFlood(coords=>{
+    assert.deepEqual([...coords],three?[107.61,-6.92]:[-6.92,107.61])
+    return {x:190,y:202}
+   },three)
+   assert(!pin.hidden)
+   assert.equal(pin.style.transform,'translate(171px,158px)')
+  }
+  pin.click()
+  assert($('#floodDialog').open)
+  assert(txt('#floodTime').includes('WIB'))
+  assert.equal(txt('#floodLocation'),'-6.92000, 107.61000')
+  assert(!w.location.href.includes('camera=48'))
+  $('#closeFlood').click()
+  assert(!$('#floodDialog').open)
+  U.projectFlood(()=>({x:-50,y:33}),true)
+  assert(pin.hidden)
   assert($('#cameraDetail').hidden)
   assert(!$('#overview').hidden)
   $('[data-quick=favorites]').click()
@@ -188,6 +212,7 @@ async function check(lang,route,width=390){
   Object.defineProperty(w.navigator,'onLine',{value:false,configurable:true})
   w.dispatchEvent(new w.Event('offline'))
   assert(!$('#offlineNotice').hidden)
+  assert(!$('#floodPins button'))
   assert(txt('#floodReports').includes(lang==='en'?'unavailable':'tidak tersedia'))
   assert.equal(Object.keys(U.states()).length,0)
   const count=polls.length

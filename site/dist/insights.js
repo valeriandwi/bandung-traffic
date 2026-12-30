@@ -49,7 +49,6 @@ const Insights=(()=>{
   return connected&&c?.usual&&c.age<=300&&c.days>=2&&c.quality>=60&&c.tracks>=4&&c.seconds>=8
  }
  function signal(){
-  FloodReports.refresh();
   const row=reading(id),c=condition(id);
   const frozen=states[id]?.quality?.reason==='frozen';
   const q=frozen||states[id]?.zeroReason?states[id].quality:row.quality;
@@ -150,6 +149,7 @@ const Insights=(()=>{
   $('aside').scrollTop=0;$('#sheetBody').scrollTop=0
  }
  function refresh(){
+  FloodReports.refresh();
   const overview=$('#cameraDetail').hidden;
   const active=overview&&!!mode;
   hide('#shortcuts',!overview);hide('#quickPanel',!active);
@@ -290,7 +290,50 @@ const Insights=(()=>{
 
 // One shared snapshot per tab, independent of the traffic sample and live player.
 const FloodReports=(()=>{
- const box=$('#floodReports');
+ const box=$('#floodReports'),layer=$('#floodPins'),dialog=$('#floodDialog');
+ const pins=new Map();
+ const timeLabel=stamp=>new Date(stamp*1000).toLocaleTimeString('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'});
+ $('#closeFlood').onclick=()=>dialog.close();
+ function updatePins(points){
+  const active=new Set();
+  for(const {lng,lat,stamp} of points){
+   const key=[lng,lat,stamp].join('/');
+   active.add(key);
+   if(pins.has(key))continue;
+   const b=document.createElement('button');
+   b.type='button';b.hidden=true;b.setAttribute('aria-haspopup','dialog');
+   const when=tr('flood.time',{time:timeLabel(stamp)});
+   b.title=tr('flood.title')+' · '+when;
+   b.setAttribute('aria-label',b.title);
+   b.innerHTML='<svg width="25" height="25" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11 12 4l8 7M7 9v4m10-4v4M2 15q2.5-2 5 0t5 0 5 0 5 0M2 19q2.5-2 5 0t5 0 5 0 5 0"/></svg>';
+   b.onclick=()=>{
+    text('#floodTime',when);
+    text('#floodLocation',lat.toFixed(5)+', '+lng.toFixed(5));
+    dialog.dataset.report=key;dialog.showModal()
+   };
+   pins.set(key,{b,lng,lat});layer.append(b)
+  }
+  for(const [key,{b}] of pins)if(!active.has(key)){
+   if(dialog.open&&dialog.dataset.report===key)dialog.close();
+   b.remove();pins.delete(key)
+  }
+  scheduleTags()
+ }
+ // Share the map's projection and animation frame with road and landmark labels.
+ function position(rect){
+  const bounds=[];
+  if(!pins.size)return bounds;
+  layer.style.width=rect.width+'px';layer.style.height=rect.height+'px';
+  for(const {b,lng,lat} of pins.values()){
+   const pt=flat?flat.latLngToContainerPoint([lat,lng]):map.project([lng,lat]);
+   const x=Math.round(pt.x),y=Math.round(pt.y);
+   b.hidden=!(x>=0&&x<=rect.width&&y>=0&&y<=rect.height);
+   if(b.hidden)continue;
+   b.style.transform='translate('+(x-19)+'px,'+(y-44)+'px)';
+   bounds.push({l:x-19,r:x+19,t:y-44,b:y})
+  }
+  return bounds
+ }
  let data=null,next=0,loading=false,expires,lastKey;
  function paint(){
   if(!box.isConnected)return;
@@ -299,10 +342,15 @@ const FloodReports=(()=>{
    r.state==='nearby'&&r.stamp+data.ttl>now);
   const status=navigator.onLine===false?'down':(!data&&loading||data?.checked===0)?'loading':
    !data?.feed?'down':reports.length?'near':'empty';
-  const key=JSON.stringify([id,status,reports]);
+  const points=status==='near'||status==='empty'?(data.points||[]).filter(p=>
+   Number.isFinite(p.lng)&&Number.isFinite(p.lat)&&Number.isFinite(p.stamp)&&p.stamp+data.ttl>now):[];
+  const key=JSON.stringify([id,status,reports,points]);
   if(lastKey===key)return;
   lastKey=key;
   clearTimeout(expires);
+  updatePins(points);
+  const stamps=[...points,...reports].map(r=>r.stamp);
+  if(stamps.length)expires=setTimeout(paint,Math.max(1000,(Math.min(...stamps)+data.ttl-now)*1000+100));
   box.hidden=false;
   box.classList.toggle('nearFlood',status==='near');
   const link=document.createElement('a');
@@ -313,15 +361,14 @@ const FloodReports=(()=>{
   if(status!=='near'){box.append(tr(`flood.${status}`));return}
   for(const r of reports){
    const line=document.createElement('div');
-   const stamp=new Date(r.stamp*1000).toLocaleTimeString('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'});
+   const stamp=timeLabel(r.stamp);
    line.textContent=stamp+' WIB · '+tr('flood.near',{m:r.meters});
    box.append(line)
   }
-  expires=setTimeout(paint,Math.max(1000,(Math.min(...reports.map(r=>r.stamp))+data.ttl-now)*1000+100))
  }
  async function refresh(){
   if(navigator.onLine===false){data=null;next=0;paint();return}
-  if(document.hidden||!panelOpen()||site)return;
+  if(document.hidden)return;
   if(loading||Date.now()<next){paint();return}
   loading=true;paint();
   try{
@@ -331,5 +378,5 @@ const FloodReports=(()=>{
   }catch{data=null}
   finally{loading=false;next=Date.now()+(data?.checked===0?5000:data?60000:30000);paint()}
  }
- return {refresh}
+ return {refresh,position}
 })();

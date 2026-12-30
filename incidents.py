@@ -28,7 +28,7 @@ def flood_points(body):
                 points.append((x,y,int(stamp.timestamp())))
         except (KeyError,TypeError,ValueError,AttributeError,OverflowError):
             continue
-    return points
+    return list(dict.fromkeys(points))
 
 
 def match_floods(points,cameras,now):
@@ -54,7 +54,11 @@ def fetch(cameras):
             buf.extend(chunk)
             if len(buf)>2_000_000:
                 raise ValueError('Feed too large')
-    return match_floods(flood_points(json.loads(buf)),cameras,time.time())
+    # Keep the original coordinates even when no CCTV is within 150 m.
+    now=time.time()
+    points=[pt for pt in flood_points(json.loads(buf)) if now-TTL<pt[2]<=now]
+    return dict(items=match_floods(points,cameras,now),
+                points=[dict(lng=x,lat=y,stamp=stamp) for x,y,stamp in points])
 
 
 class FloodFeed:
@@ -81,8 +85,10 @@ class FloodFeed:
         rows,checked=self.latest
         now=int(time.time())
         available=rows is not None and now-checked<2*INTERVAL
+        def active(key):
+            return [r for r in rows[key] if now-TTL<r['stamp']<=now] if available else []
         return dict(now=now,ttl=TTL,feed=available,checked=int(checked),
-                    items=[r for r in rows if now-TTL<r['stamp']<=now] if available else [])
+                    items=active('items'),points=active('points'))
 
 
 feed=FloodFeed()

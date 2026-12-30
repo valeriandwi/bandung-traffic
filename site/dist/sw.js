@@ -1,7 +1,7 @@
 'use strict';
 // Bump the cache name when changing the offline page or its dependencies.
 const prefix='bandung-atlas-offline-';
-const version=prefix+'1.6.2';
+const version=prefix+'1.6.3';
 const files=['/offline.html','/pwa.css','/pwa.js','/i18n.js','/manrope.woff2',
  '/manifest.webmanifest','/icon-192.png','/icon-512.png','/apple-touch-icon.png','/icon-maskable.png'];
 const pages=new Set(['/','/atlas','/atlas.html']);

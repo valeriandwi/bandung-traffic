@@ -379,3 +379,12 @@ body.siteOpen :is(#shortcuts,#quickPanel){display:none}
 #floodReports{margin:8px 0;font-size:.82rem;line-height:1.5;color:#c1c6cc}
 #floodReports a{color:#a9dafa;text-decoration:underline}
 #floodReports.nearFlood{border-left:3px solid #75c6ff;background:#58baff15;padding:8px 12px;color:#eff8ff}
+
+/* The pin tip marks the report, leaving the camera dot underneath accessible. */
+#floodPins{position:absolute;top:0;left:0;z-index:3;overflow:hidden;pointer-events:none}
+#floodPins button{pointer-events:auto;position:absolute;left:0;top:0;width:38px;height:38px;display:grid;place-items:center;padding:0;background:#0669cf;border:2px solid #e4f8ff;border-radius:50%;color:white;box-shadow:0 2px 9px #000b}
+#floodPins button::after{content:'';position:absolute;top:34px;border:7px solid transparent;border-top:9px solid #e4f8ff}
+#floodPins button:is(:hover,:focus-visible){background:#00499e;outline:3px solid #92eaff}
+#floodDialog{width:min(350px,92vw)}
+#floodDialog a{color:#9ddfff}
+#floodLocation{color:var(--m);font-variant-numeric:tabular-nums}

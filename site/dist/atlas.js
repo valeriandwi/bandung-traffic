@@ -344,11 +344,13 @@ function placeSiteLabels(panels,box){
 }
 function paintTags(){
  const layer=$('#mapTags'),box=$('#map').getBoundingClientRect();
+ const floodBounds=FloodReports.position(box);
  if(!tagsOn){layer.replaceChildren();return}
  layer.style.width=box.width+'px';layer.style.height=box.height+'px';
  const panels=['header','.nav','#explore','.key','#layersToggle','aside','#notice'].map(sel=>$(sel)).filter(el=>el&&!el.hidden).map(el=>{
   const r=el.getBoundingClientRect();return {l:r.left-box.left,r:r.right-box.left,t:r.top-box.top,b:r.bottom-box.top}
  });
+ panels.push(...floodBounds);
  placeSiteLabels(panels,box);
  const items=[];
  for(let i=0;i<cams.length;i++){
